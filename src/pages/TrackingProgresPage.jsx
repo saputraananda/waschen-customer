@@ -63,12 +63,11 @@ const formatDate = (value) => formatWibDateTime(value, { month: 'short' }) || '�
 const formatShort = (value) => formatWibDateTime(value, { year: undefined, month: 'short' }) || '';
 const formatDay = (value) =>
   formatWibDateTime(value, { month: 'short', hour: undefined, minute: undefined }) || '—';
-/** Hari + tanggal lengkap (WIB), mis. "Jumat, 27 Nov 2026". */
-const formatFullDay = (value) => {
+/** Nama hari (WIB), mis. "Jumat". */
+const formatWeekday = (value) => {
   const d = value ? new Date(value) : null;
-  if (!d || Number.isNaN(d.getTime())) return '—';
-  const day = d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long' });
-  return `${day}, ${formatDay(value)}`;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long' });
 };
 const formatRp = (n) => `Rp ${Number(n || 0).toLocaleString('id-ID')}`;
 
@@ -210,7 +209,7 @@ function Stepper({ steps, overallStatus, groups = [] }) {
 
   return (
     <div ref={rootRef}>
-      <div className={`relative flex ${mixed ? 'pt-7' : ''}`}>
+      <div className={`relative hidden sm:flex ${mixed ? 'pt-7' : ''}`}>
         <div
           className={`absolute h-0.5 rounded-full bg-white/20 ${mixed ? 'top-[33px]' : 'top-[5px]'}`}
           style={{ left: inset, right: inset }}
@@ -278,9 +277,9 @@ function Stepper({ steps, overallStatus, groups = [] }) {
         })}
       </div>
 
-      {/* HP: label per langkah disembunyikan → chip ringkas, ketuk untuk lihat item */}
+      {/* HP: garis titik disembunyikan → chip ringkas, ketuk untuk lihat item */}
       {mixed ? (
-        <div className="relative mt-3 sm:hidden">
+        <div className="relative sm:hidden">
           <div className="flex flex-wrap gap-1.5 text-xs">
             {occupied.map((i) => (
               <button
@@ -301,7 +300,7 @@ function Stepper({ steps, overallStatus, groups = [] }) {
           )}
         </div>
       ) : (
-        <p className="mt-3 text-sm sm:hidden">
+        <p className="text-sm sm:hidden">
           <span className="font-semibold text-[#fbf4e6]">{steps[activeIdx]?.label}</span>
           <span className="text-[#fbf4e6]/60"> · tahap {activeIdx + 1} dari {steps.length}</span>
         </p>
@@ -310,11 +309,11 @@ function Stepper({ steps, overallStatus, groups = [] }) {
   );
 }
 
-function Fact({ label, value, sub, wrap = false }) {
+function Fact({ label, value, sub, compact = false }) {
   return (
     <div className="min-w-0 px-2 text-center">
       <dt className="text-xs text-[#8a6f5a]">{label}</dt>
-      <dd className={`mt-0.5 text-lg font-extrabold tabular-nums text-[#5f1340] sm:text-xl ${wrap ? 'leading-tight' : 'truncate'}`}>{value}</dd>
+      <dd className={`mt-0.5 truncate font-extrabold tabular-nums text-[#5f1340] sm:text-xl ${compact ? 'text-base' : 'text-lg'}`}>{value}</dd>
       {sub ? <dd className="text-xs tabular-nums text-[#8a6f5a]">{sub}</dd> : null}
     </div>
   );
@@ -949,12 +948,12 @@ export default function CustomerTrackingPage() {
                     <p className="text-sm font-medium text-[#e3b65c]">
                       {isDelivery ? 'Diantar ke alamat' : 'Ambil di outlet'}
                     </p>
-                    <p className="mt-1 break-all font-mono text-[26px] font-extrabold leading-tight tracking-tight sm:text-[36px]">
+                    <p className="mt-1 whitespace-nowrap font-mono text-[clamp(15px,5.2vw,26px)] font-extrabold leading-tight tracking-tight sm:text-[36px]">
                       {trackedOrder.order_no}
                     </p>
                   </div>
 
-                  <div className="mt-7 sm:pr-44">
+                  <div className="mt-4 sm:mt-7 sm:pr-44">
                     <Stepper steps={journeySteps} overallStatus={overallStatus} groups={stepGroups} />
                   </div>
                 </div>
@@ -966,8 +965,16 @@ export default function CustomerTrackingPage() {
                     <Fact label="Item selesai" value={`${finishedCount}/${items.length}`} />
                     <Fact
                       label="Estimasi"
-                      value={formatFullDay(trackedOrder.estimated_finished_at)}
-                      wrap
+                      value={
+                        <>
+                          {/* HP: tanggal saja agar tetap satu baris; ≥ sm: lengkap dengan nama hari */}
+                          {formatWeekday(trackedOrder.estimated_finished_at) && (
+                            <span className="hidden sm:inline">{formatWeekday(trackedOrder.estimated_finished_at)}, </span>
+                          )}
+                          {formatDay(trackedOrder.estimated_finished_at)}
+                        </>
+                      }
+                      compact
                     />
                   </dl>
                 </div>
