@@ -62,7 +62,14 @@ const formatDate = (value) => formatWibDateTime(value, { month: 'short' }) || '�
 /** "24 Nov, 15.38" */
 const formatShort = (value) => formatWibDateTime(value, { year: undefined, month: 'short' }) || '';
 const formatDay = (value) =>
-  formatWibDateTime(value, { year: undefined, month: 'short', hour: undefined, minute: undefined }) || '—';
+  formatWibDateTime(value, { month: 'short', hour: undefined, minute: undefined }) || '—';
+/** Hari + tanggal lengkap (WIB), mis. "Jumat, 27 Nov 2026". */
+const formatFullDay = (value) => {
+  const d = value ? new Date(value) : null;
+  if (!d || Number.isNaN(d.getTime())) return '—';
+  const day = d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long' });
+  return `${day}, ${formatDay(value)}`;
+};
 const formatRp = (n) => `Rp ${Number(n || 0).toLocaleString('id-ID')}`;
 
 const formatQty = (qty, unit) => {
@@ -303,11 +310,11 @@ function Stepper({ steps, overallStatus, groups = [] }) {
   );
 }
 
-function Fact({ label, value, sub }) {
+function Fact({ label, value, sub, wrap = false }) {
   return (
     <div className="min-w-0 px-2 text-center">
       <dt className="text-xs text-[#8a6f5a]">{label}</dt>
-      <dd className="mt-0.5 truncate text-lg font-extrabold tabular-nums text-[#5f1340] sm:text-xl">{value}</dd>
+      <dd className={`mt-0.5 text-lg font-extrabold tabular-nums text-[#5f1340] sm:text-xl ${wrap ? 'leading-tight' : 'truncate'}`}>{value}</dd>
       {sub ? <dd className="text-xs tabular-nums text-[#8a6f5a]">{sub}</dd> : null}
     </div>
   );
@@ -957,7 +964,11 @@ export default function CustomerTrackingPage() {
                   <dl className="grid grid-cols-3 divide-x divide-[#eadcc6] px-1 py-4 sm:py-5">
                     <Fact label="Progres" value={`${percent}%`} />
                     <Fact label="Item selesai" value={`${finishedCount}/${items.length}`} />
-                    <Fact label="Estimasi" value={formatDay(trackedOrder.estimated_finished_at)} />
+                    <Fact
+                      label="Estimasi"
+                      value={formatFullDay(trackedOrder.estimated_finished_at)}
+                      wrap
+                    />
                   </dl>
                 </div>
               </div>
