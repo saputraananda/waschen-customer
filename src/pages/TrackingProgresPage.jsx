@@ -175,7 +175,7 @@ function StepItemsPopover({ step, items, align = 'center' }) {
 }
 
 /**
- * Perjalanan cucian di dalam tiket (latar maroon). Label per langkah hanya di layar ≥ sm.
+ * Perjalanan cucian di dalam tiket (latar maroon). Hanya tampil di layar ≥ sm.
  * groups[i] = item yang SEDANG di langkah i. Nota bisa campuran (mis. 3 item dikemas,
  * 2 masih disetrika): garis emas penuh = item paling lambat (status nota), garis emas tipis
  * = sampai item paling maju, angka di atas titik = jumlah item (hover / klik → daftar item).
@@ -209,7 +209,7 @@ function Stepper({ steps, overallStatus, groups = [] }) {
 
   return (
     <div ref={rootRef}>
-      <div className={`relative hidden sm:flex ${mixed ? 'pt-7' : ''}`}>
+      <div className={`relative flex ${mixed ? 'pt-7' : ''}`}>
         <div
           className={`absolute h-0.5 rounded-full bg-white/20 ${mixed ? 'top-[33px]' : 'top-[5px]'}`}
           style={{ left: inset, right: inset }}
@@ -268,7 +268,7 @@ function Stepper({ steps, overallStatus, groups = [] }) {
               </span>
               {/* Desktop: muncul saat angka di-hover (klik = tetap terbuka) */}
               {mixed && n > 0 && (
-                <div className={openIdx === i ? 'hidden sm:block' : 'hidden sm:group-hover/step:block'}>
+                <div className={openIdx === i ? 'block' : 'hidden group-hover/step:block'}>
                   <StepItemsPopover step={st} items={groups[i]} align={align} />
                 </div>
               )}
@@ -276,35 +276,6 @@ function Stepper({ steps, overallStatus, groups = [] }) {
           );
         })}
       </div>
-
-      {/* HP: garis titik disembunyikan → chip ringkas, ketuk untuk lihat item */}
-      {mixed ? (
-        <div className="relative sm:hidden">
-          <div className="flex flex-wrap gap-1.5 text-xs">
-            {occupied.map((i) => (
-              <button
-                key={steps[i].name}
-                type="button"
-                onClick={() => toggle(i)}
-                aria-expanded={openIdx === i}
-                className={`rounded-full px-2.5 py-1 font-semibold ${
-                  i === activeIdx ? 'bg-[#fbf4e6] text-[#5f1340]' : 'bg-[#e3b65c]/20 text-[#f3d9a4]'
-                } ${openIdx === i ? 'ring-2 ring-white/70' : ''}`}
-              >
-                {counts[i]} {steps[i].label.toLowerCase()}
-              </button>
-            ))}
-          </div>
-          {openIdx != null && groups[openIdx]?.length > 0 && (
-            <StepItemsPopover step={steps[openIdx]} items={groups[openIdx]} align="left" />
-          )}
-        </div>
-      ) : (
-        <p className="text-sm sm:hidden">
-          <span className="font-semibold text-[#fbf4e6]">{steps[activeIdx]?.label}</span>
-          <span className="text-[#fbf4e6]/60"> · tahap {activeIdx + 1} dari {steps.length}</span>
-        </p>
-      )}
     </div>
   );
 }
@@ -942,9 +913,9 @@ export default function CustomerTrackingPage() {
                   <img
                     src={celebrate ? mascotHappy : mascotWink}
                     alt=""
-                    className="pointer-events-none absolute right-2 top-12 z-20 w-24 select-none sm:right-6 sm:top-auto sm:-bottom-5 sm:w-36"
+                    className="pointer-events-none absolute bottom-2 right-3 z-20 w-[68px] select-none sm:right-6 sm:-bottom-5 sm:w-36"
                   />
-                  <div className="pr-24 sm:pr-44">
+                  <div className="pr-20 sm:pr-44">
                     <p className="text-sm font-medium text-[#e3b65c]">
                       {isDelivery ? 'Diantar ke alamat' : 'Ambil di outlet'}
                     </p>
@@ -953,7 +924,8 @@ export default function CustomerTrackingPage() {
                     </p>
                   </div>
 
-                  <div className="mt-4 sm:mt-7 sm:pr-44">
+                  {/* Garis tahap hanya di layar ≥ sm; di HP tidak ditampilkan */}
+                  <div className="mt-7 hidden sm:block sm:pr-44">
                     <Stepper steps={journeySteps} overallStatus={overallStatus} groups={stepGroups} />
                   </div>
                 </div>
