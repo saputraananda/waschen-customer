@@ -2,7 +2,6 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Dashboard from './pages/Dashboard.jsx';
 import LoginPage from './pages/auth/LoginPage.jsx';
-import RegisterPage from './pages/auth/RegisterPage.jsx';
 import CustomerTrackingPage from './pages/TrackingProgresPage.jsx';
 import RequireAuth, { GuestOnly } from './components/RequireAuth.jsx';
 
@@ -16,14 +15,6 @@ function App() {
           element={
             <GuestOnly>
               <LoginPage />
-            </GuestOnly>
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            <GuestOnly>
-              <RegisterPage />
             </GuestOnly>
           }
         />

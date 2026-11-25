@@ -1,108 +1,69 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import {
-  Search,
-  Camera,
-  ArrowLeft,
-  CheckCircle2,
-  Clock,
-  Package,
-  Calendar,
-  Truck,
-  MapPin,
-  Shirt,
-  Sparkles,
-  Box,
-  Home,
-  PartyPopper,
-  Loader2,
-  Lock,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowLeft, Camera, ChevronDown, ChevronLeft, ChevronRight, ImageOff, Loader2, RefreshCw, Scale, Shirt, Tag, X, Check } from 'lucide-react';
 import Toast from '../components/Toast.jsx';
 import NotaScanner, { extractOrderNo } from '../components/NotaScanner.jsx';
-import waschenLogo from '../assets/images/waschen.png';
+import waschenLogoWhite from '../assets/images/waschen_white.png';
+import mascotWink from '../assets/images/maskot-sm.webp';
+import mascotHappy from '../assets/images/maskot_happy-sm.webp';
 import {
+  buildItemTimeline,
   buildJourneySteps,
   customerLabel,
-  customerMessage,
   getStepIndex,
   normalizeStatus,
   statusPercent,
 } from '../utils/trackingStatus.js';
 import { formatWibDateTime } from '../utils/wib.js';
 
-const STATUS_ICONS = {
-  Antrean: Package,
-  Pencucian: Sparkles,
-  Penyetrikaan: Shirt,
-  Pengemasan: Box,
-  'Siap Diambil': Home,
-  'Siap Diantar': Truck,
-  'Sedang Diantar': Truck,
-  Selesai: PartyPopper,
-  Dibatalkan: Clock,
-};
+/*
+ * Halaman lacak cucian (publik, butuh nomor nota + kode akses).
+ * Konsep visual dari dunia laundry & brand Waschen sendiri:
+ *  - status = TIKET cucian maroon dengan sobekan perforasi + maskot berang-berang Waschen
+ *  - catatan item = LABEL cucian (kertas krem, lubang tali)
+ *  - rincian nota = STRUK kertas bergerigi dengan cap LUNAS / BELUM LUNAS
+ * Palet dari maskot: maroon brand, emas (kancing), krem hangat.
+ */
 
-const STATUS_THEMES = {
-  Antrean: {
-    chip: 'bg-slate-100 border-slate-200 text-slate-600',
-    bar: 'bg-slate-400',
-    glow: 'from-slate-500/15 to-transparent',
-    accent: '#64748b',
-  },
-  Pencucian: {
-    chip: 'bg-[#5f1340]/10 border-[#5f1340]/20 text-[#5f1340]',
-    bar: 'bg-[#5f1340]',
-    glow: 'from-[#5f1340]/20 to-transparent',
-    accent: '#5f1340',
-  },
-  Penyetrikaan: {
-    chip: 'bg-violet-50 border-violet-100 text-violet-700',
-    bar: 'bg-violet-500',
-    glow: 'from-violet-500/15 to-transparent',
-    accent: '#7c3aed',
-  },
-  Pengemasan: {
-    chip: 'bg-sky-50 border-sky-100 text-sky-700',
-    bar: 'bg-sky-500',
-    glow: 'from-sky-500/15 to-transparent',
-    accent: '#0ea5e9',
-  },
-  'Siap Diambil': {
-    chip: 'bg-amber-50 border-amber-200 text-amber-800',
-    bar: 'bg-amber-500',
-    glow: 'from-amber-400/20 to-transparent',
-    accent: '#d97706',
-  },
-  'Siap Diantar': {
-    chip: 'bg-orange-50 border-orange-200 text-orange-800',
-    bar: 'bg-orange-500',
-    glow: 'from-orange-400/20 to-transparent',
-    accent: '#ea580c',
-  },
-  'Sedang Diantar': {
-    chip: 'bg-cyan-50 border-cyan-200 text-cyan-800',
-    bar: 'bg-cyan-500',
-    glow: 'from-cyan-400/25 to-transparent',
-    accent: '#0891b2',
-  },
-  Selesai: {
-    chip: 'bg-emerald-50 border-emerald-200 text-emerald-800',
-    bar: 'bg-emerald-500',
-    glow: 'from-emerald-400/20 to-transparent',
-    accent: '#059669',
-  },
-  Dibatalkan: {
-    chip: 'bg-rose-50 border-rose-200 text-rose-700',
-    bar: 'bg-rose-500',
-    glow: 'from-rose-400/15 to-transparent',
-    accent: '#e11d48',
-  },
-};
+const PAGE_BG = '#f5efe8';
 
-const formatDateTime = (value) => formatWibDateTime(value) || '—';
+/**
+ * Teks "PERHATIAN" yang dicetak di nota pelanggan POS.
+ * Salinan dari my-waschen-new/src/utils/printerSettings.js (PERHATIAN_ITEMS) — ubah keduanya bersamaan.
+ */
+const PERHATIAN_ITEMS = [
+  'Pengambilan barang harap disertai nota',
+  'Barang tidak diambil >1 bulan: biaya penyimpanan Rp1.000/hari',
+  'Barang tidak diambil >2 bulan jika hilang/rusak diluar tanggung jawab kami',
+  'Barang hilang/rusak karena proses pengerjaan diganti maksimal 10x biaya cuci, Rp300.000',
+  'Klaim luntur tidak dipisah diluar tanggungan',
+  'Hak klaim berlaku 2 jam setelah barang diambil',
+  'Kami tidak bertanggung jawab atas kerusakan karena force majeure seperti bencana alam dll.',
+  'Setiap konsumen dianggap setuju dengan isi perhitungan tersebut diatas',
+];
+
+/** Warna per status: garis kiri kartu, pill, dan segmen progres. */
+const STATUS_TONE = {
+  Antrean: { rail: 'bg-[#b0477f]', pill: 'bg-[#fbe4f0] text-[#8a2560]' },
+  Pencucian: { rail: 'bg-[#5f1340]', pill: 'bg-[#f6e6ee] text-[#5f1340]' },
+  Penyetrikaan: { rail: 'bg-[#5f1340]', pill: 'bg-[#f6e6ee] text-[#5f1340]' },
+  Pengemasan: { rail: 'bg-[#5f1340]', pill: 'bg-[#f6e6ee] text-[#5f1340]' },
+  'Siap Diambil': { rail: 'bg-[#d6a24a]', pill: 'bg-[#fbefd6] text-[#94641a]' },
+  'Siap Diantar': { rail: 'bg-[#d6a24a]', pill: 'bg-[#fbefd6] text-[#94641a]' },
+  'Sedang Diantar': { rail: 'bg-[#2f7fa6]', pill: 'bg-[#e3f0f6] text-[#1f5f80]' },
+  Selesai: { rail: 'bg-[#3f8f5e]', pill: 'bg-[#e4f2e9] text-[#2c6e45]' },
+  Dibatalkan: { rail: 'bg-[#c25555]', pill: 'bg-[#f9e4e4] text-[#9e3434]' },
+};
+const toneOf = (status) => STATUS_TONE[status] || STATUS_TONE.Antrean;
+
+/** "24 Nov 2026, 15.38" */
+const formatDate = (value) => formatWibDateTime(value, { month: 'short' }) || '—';
+/** "24 Nov, 15.38" */
+const formatShort = (value) => formatWibDateTime(value, { year: undefined, month: 'short' }) || '';
+const formatDay = (value) =>
+  formatWibDateTime(value, { year: undefined, month: 'short', hour: undefined, minute: undefined }) || '—';
+const formatRp = (n) => `Rp ${Number(n || 0).toLocaleString('id-ID')}`;
 
 const formatQty = (qty, unit) => {
   const n = Number(qty);
@@ -111,108 +72,411 @@ const formatQty = (qty, unit) => {
   return `${pretty} ${unit || ''}`.trim();
 };
 
-function ProgressStepper({ steps, overallStatus }) {
-  const activeIdx = Math.max(0, getStepIndex(steps, overallStatus));
+/**
+ * Rincian harga nota (sama dengan nota POS): subtotal → biaya express → promo → total.
+ * speed_id 2 = Express; speed_surcharge nota lama sering tersimpan 0 → diturunkan dari total.
+ */
+function getOrderPricing(o) {
+  if (!o) return null;
+  const grand = Math.max(0, Number(o.grand_total) || 0);
+  const discount = Math.max(0, Number(o.discount_amount) || 0);
+  const isExpress = Number(o.speed_id) === 2
+    || Number(o.speed_surcharge) > 0
+    || /express|kilat/i.test(String(o.speed_name || ''));
+  let surcharge = Math.max(0, Number(o.speed_surcharge) || 0);
+  let subtotal = Math.max(0, Number(o.subtotal) || 0);
+  if (!surcharge && isExpress && subtotal > 0) {
+    const derived = grand + discount - subtotal;
+    if (derived > 1) surcharge = derived;
+  }
+  if (!subtotal) subtotal = Math.max(0, grand + discount - surcharge);
+  const promoRaw = String(o.discount_notes || '').trim();
+  const promoName = discount > 0
+    ? (promoRaw && !/^(none|tanpa promo|-)$/i.test(promoRaw) ? promoRaw : 'Diskon')
+    : '';
+  return {
+    subtotal,
+    surcharge,
+    discount,
+    grand,
+    original: subtotal + surcharge,
+    savePct: subtotal + surcharge > 0 ? Math.round((discount / (subtotal + surcharge)) * 100) : 0,
+    promoName,
+    isExpress: isExpress || surcharge > 0,
+    showBreakdown: discount > 0 || surcharge > 0,
+  };
+}
 
+/* ───────────────────────────── elemen tiket & struk ───────────────────────────── */
+
+/** Sobekan perforasi tiket: dua lekukan setengah lingkaran di tepi + garis putus-putus. */
+function Perforation({ lineClass = 'border-[#5f1340]/15' }) {
   return (
-    <>
-      {/* Mobile: vertical story */}
-      <ol className="md:hidden flex flex-col gap-0">
-        {steps.map((step, idx) => {
-          const done = idx < activeIdx;
-          const active = idx === activeIdx;
-          const Icon = STATUS_ICONS[step.name] || Clock;
-          const isLast = idx === steps.length - 1;
+    <div className="relative h-0" aria-hidden="true">
+      <span className="absolute -left-3 -top-3 h-6 w-6 rounded-full" style={{ background: PAGE_BG }} />
+      <span className="absolute -right-3 -top-3 h-6 w-6 rounded-full" style={{ background: PAGE_BG }} />
+      <div className={`mx-6 border-t-2 border-dashed ${lineClass}`} />
+    </div>
+  );
+}
+
+/** Tepi bawah struk yang bergerigi. */
+function ReceiptEdge() {
+  return (
+    <div
+      aria-hidden="true"
+      className="h-3 w-full"
+      style={{ background: `radial-gradient(circle at 8px 12px, ${PAGE_BG} 7px, #ffffff 7.5px) 0 0 / 16px 12px repeat-x` }}
+    />
+  );
+}
+
+/** Cap pembayaran di struk. */
+function Stamp({ label }) {
+  const paid = label === 'Lunas';
+  return (
+    <span
+      className={`inline-block -rotate-6 rounded-md border-2 px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
+        paid ? 'border-[#3f8f5e] text-[#3f8f5e]' : 'border-[#c0841f] text-[#c0841f]'
+      }`}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** Perjalanan cucian di dalam tiket (latar maroon). Label per langkah hanya di layar ≥ sm. */
+function Stepper({ steps, overallStatus }) {
+  const activeIdx = Math.max(0, getStepIndex(steps, overallStatus));
+  const inset = `${50 / Math.max(1, steps.length)}%`;
+  return (
+    <div>
+      <div className="relative flex">
+        <div className="absolute top-[5px] h-0.5 rounded-full bg-white/20" style={{ left: inset, right: inset }}>
+          <div
+            className="h-full rounded-full bg-[#e3b65c] transition-all duration-500"
+            style={{ width: `${steps.length > 1 ? (activeIdx / (steps.length - 1)) * 100 : 0}%` }}
+          />
+        </div>
+        {steps.map((st, i) => {
+          const done = i < activeIdx;
+          const active = i === activeIdx;
           return (
-            <li key={step.name} className="flex gap-3">
-              <div className="flex flex-col items-center shrink-0">
-                <div
-                  className={`w-10 h-10 rounded-2xl flex items-center justify-center border-2 transition-all ${
-                    done || active
-                      ? 'bg-[#5f1340] border-[#5f1340] text-white shadow-md shadow-[#5f1340]/25'
-                      : 'bg-white border-slate-200 text-slate-300'
-                  } ${active ? 'ring-4 ring-[#5f1340]/15 scale-105' : ''}`}
-                >
-                  {done ? <CheckCircle2 className="h-4.5 w-4.5" /> : <Icon className="h-4 w-4" />}
-                </div>
-                {!isLast && (
-                  <div
-                    className={`w-0.5 grow min-h-[28px] rounded-full ${
-                      idx < activeIdx ? 'bg-[#5f1340]' : 'bg-slate-200'
-                    }`}
-                  />
-                )}
-              </div>
-              <div className={`min-w-0 pt-1.5 ${isLast ? 'pb-0' : 'pb-5'}`}>
-                <p
-                  className={`text-[13px] font-bold leading-tight ${
-                    done || active ? 'text-[#5f1340]' : 'text-slate-400'
-                  }`}
-                >
-                  {step.label}
-                  {active ? (
-                    <span className="ml-1.5 text-[11px] font-semibold text-[#5f1340]/70">
-                      {step.percentage}%
-                    </span>
-                  ) : null}
-                </p>
-                {active && step.hint ? (
-                  <p className="text-[11px] text-slate-500 font-medium mt-1 leading-relaxed">
-                    {step.hint}
-                  </p>
-                ) : null}
-              </div>
-            </li>
+            <div key={st.name} className="relative flex min-w-0 flex-1 flex-col items-center">
+              <span
+                className={`h-3 w-3 rounded-full ${
+                  done
+                    ? 'bg-[#e3b65c]'
+                    : active
+                      ? 'bg-[#fbf4e6] ring-[3px] ring-[#e3b65c]'
+                      : 'border-2 border-white/30 bg-[#5f1340]'
+                }`}
+              />
+              <span
+                className={`mt-2.5 hidden text-center text-xs leading-tight sm:block ${
+                  active ? 'font-semibold text-[#fbf4e6]' : done ? 'text-[#fbf4e6]/75' : 'text-[#fbf4e6]/40'
+                }`}
+              >
+                {st.label}
+              </span>
+            </div>
           );
         })}
-      </ol>
-
-      {/* Desktop: horizontal */}
-      <div className="hidden md:block relative pt-1">
-        <div className="relative flex justify-between items-start w-full">
-          <div className="absolute left-[6%] right-[6%] h-1.5 bg-slate-100 top-[22px] z-0 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-[#5f1340] to-[#8a1c5d] transition-all duration-700 ease-out rounded-full"
-              style={{
-                width: `${
-                  steps.length > 1
-                    ? (Math.max(0, activeIdx) / (steps.length - 1)) * 100
-                    : 0
-                }%`,
-              }}
-            />
-          </div>
-          {steps.map((step, idx) => {
-            const done = idx < activeIdx;
-            const active = idx === activeIdx;
-            const Icon = STATUS_ICONS[step.name] || Clock;
-            return (
-              <div
-                key={step.name}
-                className="flex flex-col items-center z-10 relative flex-1 min-w-0 px-1"
-              >
-                <div
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center border-2 transition-all duration-300 ${
-                    done || active
-                      ? 'bg-[#5f1340] border-[#5f1340] text-white shadow-lg shadow-[#5f1340]/20'
-                      : 'bg-white border-slate-200 text-slate-300'
-                  } ${active ? 'ring-4 ring-[#5f1340]/20 scale-110' : ''}`}
-                >
-                  {done ? <CheckCircle2 className="h-5 w-5" /> : <Icon className="h-4.5 w-4.5" />}
-                </div>
-                <span
-                  className={`text-[11px] font-bold mt-3 text-center leading-snug ${
-                    done || active ? 'text-[#5f1340]' : 'text-slate-400'
-                  }`}
-                >
-                  {step.label}
-                </span>
-              </div>
-            );
-          })}
-        </div>
       </div>
-    </>
+      <p className="mt-3 text-sm sm:hidden">
+        <span className="font-semibold text-[#fbf4e6]">{steps[activeIdx]?.label}</span>
+        <span className="text-[#fbf4e6]/60"> · tahap {activeIdx + 1} dari {steps.length}</span>
+      </p>
+    </div>
+  );
+}
+
+function Fact({ label, value, sub }) {
+  return (
+    <div className="min-w-0 px-2 text-center">
+      <dt className="text-xs text-[#8a6f5a]">{label}</dt>
+      <dd className="mt-0.5 truncate text-lg font-extrabold tabular-nums text-[#5f1340] sm:text-xl">{value}</dd>
+      {sub ? <dd className="text-xs tabular-nums text-[#8a6f5a]">{sub}</dd> : null}
+    </div>
+  );
+}
+
+/** Thumbnail foto item; foto yang gagal dimuat diganti kotak abu-abu. */
+function PhotoThumb({ src, label, onClick }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-[#efe6dd] ring-1 ring-[#ebe1d8] transition hover:ring-2 hover:ring-[#5f1340]/40"
+    >
+      {failed ? (
+        <span className="grid h-full w-full place-items-center text-[#b3a8a1]">
+          <ImageOff className="h-5 w-5" />
+        </span>
+      ) : (
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+      )}
+    </button>
+  );
+}
+
+/** Foto ukuran penuh: geser antar-foto, tutup dengan ✕ / Esc / ketuk latar. */
+function Lightbox({ photos, index, onClose, onIndex }) {
+  const count = photos.length;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight' && count > 1) onIndex((index + 1) % count);
+      if (e.key === 'ArrowLeft' && count > 1) onIndex((index - 1 + count) % count);
+    };
+    document.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [index, count, onClose, onIndex]);
+
+  const nav = (delta) => (e) => {
+    e.stopPropagation();
+    onIndex((index + delta + count) % count);
+  };
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Foto item" onClick={onClose} className="fixed inset-0 z-[100] flex flex-col bg-[#1a0f14]/95">
+      <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] text-[#fbf4e6]">
+        <span className="text-sm tabular-nums text-[#fbf4e6]/70">{count > 1 ? `${index + 1} / ${count}` : 'Foto item'}</span>
+        <button type="button" onClick={onClose} aria-label="Tutup" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <img
+          src={photos[index]}
+          alt={`Foto item ${index + 1}`}
+          onClick={(e) => e.stopPropagation()}
+          className="max-h-full max-w-full rounded-lg object-contain"
+        />
+        {count > 1 && (
+          <>
+            <button type="button" onClick={nav(-1)} aria-label="Foto sebelumnya" className="absolute left-2 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/40 text-white hover:bg-black/60 sm:left-6">
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+            <button type="button" onClick={nav(1)} aria-label="Foto berikutnya" className="absolute right-2 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/40 text-white hover:bg-black/60 sm:right-6">
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Kartu satu item: garis status di kiri, progres bersegmen, foto & label catatan, tahap bisa dibuka. */
+/** Rincian jenis pakaian item kiloan: daftar ala struk timbang + total pcs. */
+function KgBreakdown({ item }) {
+  const rows = Array.isArray(item.kg_details) ? item.kg_details : [];
+  const totalPcs = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+  return (
+    <div className="px-4 pb-4 sm:pl-[2.6rem] sm:pr-5">
+      <div className="rounded-xl bg-gradient-to-br from-[#fdf6e9] to-[#fbefd9] px-4 py-3.5 ring-1 ring-[#f0dcb4]">
+        <div className="flex items-center justify-between gap-3">
+          <p className="inline-flex items-center gap-2 text-sm font-bold text-[#5f1340]">
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#5f1340] text-[#fbf4e6]">
+              <Shirt className="h-3.5 w-3.5" />
+            </span>
+            Rincian pakaian
+          </p>
+          <p className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-1 text-xs font-semibold tabular-nums text-[#94641a] ring-1 ring-[#f0dcb4]">
+            <Scale className="h-3.5 w-3.5" /> {formatQty(item.qty, item.unit)}
+            {totalPcs > 0 && <> · {totalPcs} pcs</>}
+          </p>
+        </div>
+        {rows.length ? (
+          <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+            {rows.map((r) => (
+              <li key={r.name} className="flex items-baseline gap-2">
+                <span className="min-w-0 truncate text-[#4a3a40]">{r.name}</span>
+                <span className="flex-1 -translate-y-[3px] border-b border-dotted border-[#e2c999]" />
+                <span className="font-semibold tabular-nums text-[#2a1d23]">{r.qty}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[13px] leading-relaxed text-[#7a5a2e]">
+            Rincian jenis pakaian akan tampil setelah dihitung oleh tim kami.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Blok PERHATIAN seperti di nota cetak POS (huruf mono, nomor rapat). */
+function NotaPerhatian() {
+  return (
+    <div className="font-mono text-[11.5px] leading-[1.55] text-[#3b2f33]">
+      <p className="font-bold tracking-wide">PERHATIAN :</p>
+      <ol className="mt-1 space-y-0.5">
+        {PERHATIAN_ITEMS.map((t, i) => (
+          <li key={i} className="flex gap-1.5">
+            <span className="shrink-0 tabular-nums">{i + 1}.</span>
+            <span>{t}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-4 text-center tracking-[0.2em] text-[#8a7d75]">*** TERIMA KASIH ***</p>
+    </div>
+  );
+}
+
+function ItemCard({ item, steps, open, onToggle, onOpenPhoto }) {
+  const status = normalizeStatus(item.item_work_status);
+  const tone = toneOf(status);
+  const cancelled = status === 'Dibatalkan';
+  const finished = status === 'Selesai';
+  const timeline = useMemo(() => buildItemTimeline(item, steps), [item, steps]);
+  const currentIdx = timeline.findIndex((st) => st.state === 'current');
+  const stageNo = finished ? timeline.length : currentIdx >= 0 ? currentIdx + 1 : 0;
+  const attributes = Array.isArray(item.attributes) ? item.attributes : [];
+  const photos = Array.isArray(item.photos) ? item.photos : [];
+  const MAX_THUMBS = 4;
+
+  return (
+    <li className="overflow-hidden rounded-2xl bg-white shadow-[0_10px_30px_-18px_rgba(95,19,64,0.35)] ring-1 ring-[#ebe1d8]">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full gap-3.5 p-4 text-left sm:gap-4 sm:p-5"
+      >
+        <span className={`w-1.5 shrink-0 self-stretch rounded-full ${tone.rail}`} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="break-words text-base font-bold leading-snug text-[#2a1d23]">{item.service_name}</p>
+              <p className="mt-0.5 text-sm text-[#7d6f75]">
+                {formatQty(item.qty, item.unit)} · {item.is_delivery_item ? 'Diantar' : 'Ambil di outlet'}
+              </p>
+            </div>
+            <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${tone.pill}`}>
+              {customerLabel(status)}
+            </span>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between gap-3 text-xs">
+            <span className="text-[#7d6f75]">
+              {cancelled ? 'Item dibatalkan' : finished ? 'Semua tahap selesai' : `Tahap ${stageNo} dari ${timeline.length}`}
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[#5f1340]">
+              {open ? 'Tutup' : item.is_kiloan && !cancelled ? 'Lihat rincian' : 'Lihat tahap'}
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+            </span>
+          </div>
+        </div>
+      </button>
+
+      {/* Foto kondisi item dari frontliner saat nota dibuat — selalu terlihat, ketuk untuk memperbesar */}
+      {photos.length > 0 && (
+        <div className="px-4 pb-4 sm:pl-[2.6rem] sm:pr-5">
+          <p className="mb-2 text-xs font-semibold text-[#7d6f75]">Foto saat diterima</p>
+          <div className="flex flex-wrap gap-2">
+            {photos.slice(0, MAX_THUMBS).map((src, i) => {
+              const extra = i === MAX_THUMBS - 1 ? photos.length - MAX_THUMBS : 0;
+              return (
+                <div key={src} className="relative flex">
+                  <PhotoThumb src={src} label={`Lihat foto ${i + 1}`} onClick={() => onOpenPhoto(photos, i)} />
+                  {extra > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPhoto(photos, i)}
+                      className="absolute inset-0 grid place-items-center rounded-lg bg-[#2a1d23]/55 text-sm font-bold text-white"
+                    >
+                      +{extra}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Catatan dari frontliner saat nota dibuat — gaya label cucian, selalu terlihat */}
+      {(item.note || attributes.length > 0) && (
+        <div className="px-4 pb-4 sm:pl-[2.6rem] sm:pr-5">
+          {item.note && (
+            <div className="relative rounded-lg border border-dashed border-[#e2c999] bg-[#fdf7ea] py-3 pl-9 pr-4">
+              <span className="absolute left-3.5 top-[15px] h-2.5 w-2.5 rounded-full border-2 border-[#d6a24a] bg-white" />
+              <p className="text-xs font-semibold text-[#94641a]">Catatan</p>
+              <p className="mt-0.5 whitespace-pre-line break-words text-sm leading-relaxed text-[#4a3a2e]">{item.note}</p>
+            </div>
+          )}
+          {attributes.length > 0 && (
+            <p className={`text-xs text-[#7d6f75] ${item.note ? 'mt-2' : ''}`}>
+              {attributes.map((a, i) => (
+                <span key={a.label}>
+                  {i > 0 ? ' · ' : ''}
+                  {a.label} <span className="font-semibold text-[#2a1d23]">{a.value}</span>
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Rincian jenis pakaian (item kiloan) — dihitung Frontliner/Tim Cuci; tampil saat item dibuka */}
+      {open && item.is_kiloan && !cancelled && <KgBreakdown item={item} />}
+
+      {open && (
+        <div className="px-4 pb-4 sm:pl-[2.6rem] sm:pr-5">
+          {cancelled ? (
+            <p className="rounded-xl bg-[#faf6f1] px-4 py-3 text-sm text-[#9e3434]">
+              Item ini dibatalkan. Hubungi outlet jika ada pertanyaan.
+            </p>
+          ) : (
+            <ol className="rounded-xl bg-[#faf6f1] px-4 py-3.5 ring-1 ring-[#efe5db]">
+              {timeline.map((st, i) => {
+                const done = st.state === 'done' || (st.state === 'current' && finished);
+                const current = st.state === 'current' && !finished;
+                const last = i === timeline.length - 1;
+                return (
+                  <li key={st.name} className="flex gap-3">
+                    <div className="flex flex-col items-center">
+                      {done ? (
+                        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#5f1340] text-white">
+                          <Check className="h-3 w-3" strokeWidth={3} />
+                        </span>
+                      ) : current ? (
+                        <span className="relative grid h-5 w-5 shrink-0 place-items-center">
+                          <span className="absolute inset-0 animate-ping rounded-full bg-[#b0477f]/40" />
+                          <span className="relative h-5 w-5 rounded-full border-[5px] border-[#5f1340] bg-white" />
+                        </span>
+                      ) : (
+                        <span className="mx-[5px] mt-[5px] h-2.5 w-2.5 shrink-0 rounded-full border-2 border-[#cfc2b7] bg-white" />
+                      )}
+                      {!last && <span className={`my-1 w-0.5 flex-1 rounded-full ${done ? 'bg-[#5f1340]/50' : 'bg-[#e3d8cd]'}`} />}
+                    </div>
+                    <div className={`flex min-w-0 flex-1 items-start justify-between gap-3 pt-px text-sm ${last ? '' : 'pb-3.5'}`}>
+                      <span className={current ? 'font-bold text-[#5f1340]' : done ? 'font-medium text-[#2a1d23]' : 'text-[#a3968f]'}>
+                        {st.label}
+                        {current && <span className="ml-2 rounded-full bg-[#5f1340] px-2 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wide text-white">sekarang</span>}
+                      </span>
+                      <span className="whitespace-nowrap text-xs tabular-nums text-[#8a7d75]">
+                        {st.at ? formatShort(st.at) : ''}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -220,20 +484,17 @@ function AccessCodeBoxes({ value, onChange, disabled }) {
   const digits = String(value || '').padEnd(4, ' ').slice(0, 4).split('');
   const refs = useRef([]);
 
-  const commit = (next) => {
-    onChange(String(next).replace(/\D/g, '').slice(0, 4));
-  };
+  const commit = (next) => onChange(String(next).replace(/\D/g, '').slice(0, 4));
 
   const handleChange = (idx, raw) => {
     const only = raw.replace(/\D/g, '');
+    const arr = digits.map((d) => (d === ' ' ? '' : d));
     if (!only) {
-      const arr = digits.map((d) => (d === ' ' ? '' : d));
       arr[idx] = '';
       commit(arr.join(''));
       return;
     }
     const chars = only.slice(0, 4 - idx).split('');
-    const arr = digits.map((d) => (d === ' ' ? '' : d));
     chars.forEach((ch, i) => {
       arr[idx + i] = ch;
     });
@@ -260,7 +521,7 @@ function AccessCodeBoxes({ value, onChange, disabled }) {
   };
 
   return (
-    <div className="flex items-center gap-2.5 sm:gap-3" onPaste={handlePaste}>
+    <div className="flex gap-2.5" onPaste={handlePaste}>
       {[0, 1, 2, 3].map((idx) => {
         const filled = Boolean(digits[idx]?.trim());
         return (
@@ -278,12 +539,9 @@ function AccessCodeBoxes({ value, onChange, disabled }) {
             onChange={(e) => handleChange(idx, e.target.value)}
             onKeyDown={(e) => handleKeyDown(idx, e)}
             aria-label={`Digit kode akses ${idx + 1}`}
-            className={`w-12 h-14 sm:w-14 sm:h-16 rounded-2xl text-center text-xl sm:text-2xl font-black font-mono tabular-nums outline-none transition-all duration-200
-              ${filled
-                ? 'bg-[#5f1340] text-white border-2 border-[#5f1340] shadow-md shadow-[#5f1340]/25'
-                : 'bg-white text-[#5f1340] border-2 border-[#e8dfe4] focus:border-[#5f1340] focus:ring-4 focus:ring-[#5f1340]/12'
-              }
-              disabled:opacity-50`}
+            className={`h-12 w-12 rounded-xl border-2 text-center font-mono text-lg font-bold tabular-nums text-[#5f1340] outline-none transition-colors focus:border-[#5f1340] disabled:opacity-50 ${
+              filled ? 'border-[#5f1340] bg-[#fbf4e6]' : 'border-[#e3d8cd] bg-white'
+            }`}
           />
         );
       })}
@@ -291,75 +549,7 @@ function AccessCodeBoxes({ value, onChange, disabled }) {
   );
 }
 
-function StatusHero({ status, percent, isDelivery }) {
-  const key = normalizeStatus(status);
-  const theme = STATUS_THEMES[key] || STATUS_THEMES.Antrean;
-  const Icon = STATUS_ICONS[key] || Clock;
-  const label = customerLabel(key);
-  const message = customerMessage(key);
-
-  return (
-    <div
-      className={`relative overflow-hidden rounded-[24px] border border-white/10 bg-gradient-to-br from-[#210415] via-[#450d2e] to-[#5f1340] text-white p-5 sm:p-7 shadow-[0_16px_48px_rgba(95,19,64,0.28)]`}
-    >
-      <div
-        className={`absolute -top-16 -right-10 w-56 h-56 rounded-full bg-gradient-to-br ${theme.glow} blur-2xl pointer-events-none`}
-      />
-      <div className="absolute inset-0 opacity-[0.06] pointer-events-none"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 1px 1px, white 1px, transparent 0)',
-          backgroundSize: '22px 22px',
-        }}
-      />
-
-      <div className="relative z-[1] flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-[18px] bg-white/15 border border-white/20 grid place-items-center backdrop-blur-md shrink-0 shadow-inner">
-          <Icon className="w-7 h-7 text-white" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-pink-100/70">
-              Status cucian
-            </span>
-            {isDelivery ? (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-400/20 border border-orange-300/30 text-orange-100">
-                <Truck className="w-3 h-3" /> Antar ke rumah
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-pink-50">
-                <MapPin className="w-3 h-3" /> Ambil di outlet
-              </span>
-            )}
-          </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
-            {label}
-          </h2>
-          <p className="text-[13px] sm:text-[14px] text-pink-50/85 font-medium mt-1.5 leading-relaxed max-w-xl">
-            {message}
-          </p>
-        </div>
-        <div className="sm:text-right shrink-0">
-          <div className="inline-flex flex-col items-start sm:items-end bg-white/10 border border-white/15 rounded-2xl px-4 py-2.5 backdrop-blur-md">
-            <span className="text-[10px] font-bold text-pink-100/70 uppercase tracking-wider">
-              Progres
-            </span>
-            <span className="text-2xl sm:text-3xl font-black tabular-nums leading-none mt-0.5">
-              {Math.round(percent)}%
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="relative z-[1] mt-5 h-2 rounded-full bg-white/15 overflow-hidden">
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-white via-pink-100 to-amber-100 transition-all duration-700 ease-out"
-          style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-        />
-      </div>
-    </div>
-  );
-}
+/* ───────────────────────────── halaman ───────────────────────────── */
 
 export default function CustomerTrackingPage() {
   const navigate = useNavigate();
@@ -368,13 +558,16 @@ export default function CustomerTrackingPage() {
   const [notaNumber, setNotaNumber] = useState('');
   const [accessCode, setAccessCode] = useState('');
   const [trackedOrder, setTrackedOrder] = useState(null);
+  const pricing = useMemo(() => getOrderPricing(trackedOrder), [trackedOrder]);
   const [isLoading, setIsLoading] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [masterSteps, setMasterSteps] = useState([]);
   const [toast, setToast] = useState({ isOpen: false, title: '', message: '', type: 'success' });
+  // Foto item yang sedang dibuka ukuran penuh: { photos: string[], index }
+  const [lightbox, setLightbox] = useState(null);
+  const closeLightbox = useCallback(() => setLightbox(null), []);
 
-  const showToast = (title, message, type = 'success') =>
-    setToast({ isOpen: true, title, message, type });
+  const showToast = (title, message, type = 'success') => setToast({ isOpen: true, title, message, type });
 
   useEffect(() => {
     document.title = 'Lacak Cucian | Waschen';
@@ -392,38 +585,32 @@ export default function CustomerTrackingPage() {
       const key = extractOrderNo(rawKey);
       const code = String(rawCode ?? '').replace(/\D/g, '').slice(0, 4);
       if (!key) {
-        showToast('Input Kosong', 'Harap masukkan nomor nota terlebih dahulu.', 'error');
+        showToast('Nomor nota kosong', 'Masukkan nomor nota terlebih dahulu.', 'error');
         return;
       }
       if (code.length !== 4) {
-        showToast('Kode Akses', 'Masukkan kode akses 4 digit dari pesan WhatsApp nota digital.', 'error');
+        showToast('Kode akses', 'Masukkan kode akses 4 digit dari pesan WhatsApp nota digital.', 'error');
         return;
       }
 
       setIsLoading(true);
       try {
-        const res = await axios.get(`/api/tracking/${encodeURIComponent(key)}`, {
-          params: { code },
-        });
+        const res = await axios.get(`/api/tracking/${encodeURIComponent(key)}`, { params: { code } });
         if (res.data?.success && res.data.data) {
           setTrackedOrder(res.data.data);
           setNotaNumber(res.data.data.order_no || key);
           setSearchParams({ trackingNo: res.data.data.order_no || key }, { replace: true });
           try {
-            sessionStorage.setItem(
-              `waschen_track_${res.data.data.order_no || key}`,
-              code
-            );
+            sessionStorage.setItem(`waschen_track_${res.data.data.order_no || key}`, code);
           } catch { /* ignore */ }
-          showToast('Nota Ditemukan', `Berhasil memuat nota ${res.data.data.order_no}`, 'success');
         } else {
           setTrackedOrder(null);
-          showToast('Tidak Ditemukan', `Nota "${key}" tidak terdaftar.`, 'error');
+          showToast('Tidak ditemukan', `Nota "${key}" tidak terdaftar.`, 'error');
         }
       } catch (err) {
         setTrackedOrder(null);
         showToast(
-          err.response?.status === 403 ? 'Kode Salah' : 'Tidak Ditemukan',
+          err.response?.status === 403 ? 'Kode salah' : 'Tidak ditemukan',
           err.response?.data?.message || `Nota "${key}" tidak dapat dimuat.`,
           'error'
         );
@@ -438,7 +625,7 @@ export default function CustomerTrackingPage() {
     const initial = searchParams.get('trackingNo');
     if (!initial) return;
     setNotaNumber(initial);
-    // Prefill nomor dari link; jangan auto-load detail tanpa kode akses
+    // Nomor dari link hanya mengisi form; detail dimuat otomatis hanya bila kode akses tersimpan di sesi ini
     try {
       const saved = sessionStorage.getItem(`waschen_track_${initial}`);
       if (saved && /^\d{4}$/.test(saved)) {
@@ -454,29 +641,52 @@ export default function CustomerTrackingPage() {
     fetchOrder(notaNumber, accessCode);
   };
 
-  const handleScanDetected = useCallback(
-    (code) => {
-      setIsScannerOpen(false);
-      setNotaNumber(code);
-      // Setelah scan, user masih wajib isi kode akses
-      showToast('Nota Terbaca', 'Masukkan kode akses 4 digit, lalu klik Lacak.', 'success');
-    },
-    []
-  );
+  // Setelah nota dimuat (atau kembali ke form), mulai dari paling atas. Refresh status tidak mengubah
+  // nomor nota, jadi tidak ikut menggulung halaman.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [trackedOrder?.order_no]);
 
-  const isDelivery =
-    Number(trackedOrder?.is_delivery) === 1 || trackedOrder?.journey === 'delivery';
+  const resetTracking = () => {
+    setTrackedOrder(null);
+    setAccessCode('');
+    setNotaNumber('');
+    setSearchParams({}, { replace: true });
+  };
 
-  const journeySteps = useMemo(
-    () => buildJourneySteps(isDelivery ? 'delivery' : 'pickup', masterSteps),
-    [isDelivery, masterSteps]
-  );
+  // Rincian item: awalnya semua tertutup, pelanggan yang membuka
+  const [openItems, setOpenItems] = useState(() => new Set());
+  const items = trackedOrder?.items || [];
+  useEffect(() => {
+    setOpenItems(new Set());
+  }, [trackedOrder?.order_no]);
+  const toggleItem = (id) =>
+    setOpenItems((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allOpen = items.length > 0 && openItems.size === items.length;
+  const toggleAll = () => setOpenItems(allOpen ? new Set() : new Set(items.map((it) => it.id)));
+
+  const pickupSteps = useMemo(() => buildJourneySteps('pickup', masterSteps), [masterSteps]);
+  const deliverySteps = useMemo(() => buildJourneySteps('delivery', masterSteps), [masterSteps]);
+
+  const handleScanDetected = useCallback((code) => {
+    setIsScannerOpen(false);
+    setNotaNumber(code);
+    showToast('Nota terbaca', 'Masukkan kode akses 4 digit, lalu tekan Lacak.', 'success');
+  }, []);
+
+  const isDelivery = Number(trackedOrder?.is_delivery) === 1 || trackedOrder?.journey === 'delivery';
+  const journeySteps = isDelivery ? deliverySteps : pickupSteps;
 
   const overallStatus = useMemo(() => {
-    if (!trackedOrder?.items?.length) return 'Antrean';
+    if (!items.length) return 'Antrean';
     let minIdx = Infinity;
-    let fallback = normalizeStatus(trackedOrder.items[0].item_work_status);
-    trackedOrder.items.forEach((it) => {
+    let fallback = normalizeStatus(items[0].item_work_status);
+    items.forEach((it) => {
       if (it.item_work_status === 'Dibatalkan') return;
       const idx = getStepIndex(journeySteps, it.item_work_status);
       const name = normalizeStatus(it.item_work_status);
@@ -488,13 +698,18 @@ export default function CustomerTrackingPage() {
       }
     });
     return fallback;
-  }, [trackedOrder, journeySteps]);
+  }, [items, journeySteps]);
 
-  const overallPercent =
-    Number(trackedOrder?.work_status) || statusPercent(overallStatus);
+  const percent = Math.round(Number(trackedOrder?.work_status) || statusPercent(overallStatus));
+  const finishedCount = items.filter((it) => normalizeStatus(it.item_work_status) === 'Selesai').length;
+  const paymentLabel = trackedOrder?.payment_status === 'Lunas'
+    ? 'Lunas'
+    : trackedOrder?.payment_status === 'DP' ? 'DP' : 'Belum lunas';
+  // Maskot bersorak saat cucian siap / selesai; selain itu mengedip
+  const celebrate = ['Siap Diambil', 'Siap Diantar', 'Sedang Diantar', 'Selesai'].includes(overallStatus);
 
   return (
-    <div className="relative min-h-screen min-h-dvh bg-[#f6f3f5] text-[#2a2428] flex flex-col font-sans antialiased overflow-x-hidden">
+    <div className="flex min-h-dvh flex-col font-sans text-[#2a1d23] antialiased" style={{ background: PAGE_BG }}>
       <Toast
         isOpen={toast.isOpen}
         onClose={() => setToast((prev) => ({ ...prev, isOpen: false }))}
@@ -502,386 +717,309 @@ export default function CustomerTrackingPage() {
         message={toast.message}
         type={toast.type}
       />
+      <NotaScanner isOpen={isScannerOpen} onClose={() => setIsScannerOpen(false)} onDetected={handleScanDetected} />
+      {lightbox && (
+        <Lightbox
+          photos={lightbox.photos}
+          index={lightbox.index}
+          onClose={closeLightbox}
+          onIndex={(index) => setLightbox((prev) => (prev ? { ...prev, index } : prev))}
+        />
+      )}
 
-      <NotaScanner
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onDetected={handleScanDetected}
-      />
-
-      <div className="pointer-events-none absolute top-[-200px] left-[-120px] w-[420px] h-[420px] rounded-full bg-[#5f1340]/6 blur-[100px]" />
-      <div className="pointer-events-none absolute bottom-[-180px] right-[-100px] w-[380px] h-[380px] rounded-full bg-rose-300/20 blur-[90px]" />
-
-      <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-xl border-b border-[#e8e0e4]/80 px-4 md:px-8 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="max-w-[1100px] w-full mx-auto flex items-center justify-between min-w-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate(localStorage.getItem('token') ? '/dashboard' : '/login')}
-              className="p-2 rounded-xl text-slate-400 hover:text-[#5f1340] hover:bg-[#5f1340]/5 border border-transparent hover:border-[#5f1340]/10 transition-all flex items-center gap-1.5 font-bold text-xs cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Kembali</span>
-            </button>
-            <div className="h-6 w-px bg-[#e8e0e4] shrink-0" />
-            <img
-              src={waschenLogo}
-              alt="Waschen"
-              className="h-7 sm:h-8 w-auto max-w-[140px] object-contain object-left"
-            />
-          </div>
-          <span className="text-[10px] sm:text-[11px] font-bold text-[#5f1340]/70 tracking-wide">
-            Lacak Cucian
-          </span>
+      <header className="sticky top-0 z-30 bg-[#5f1340] pt-[env(safe-area-inset-top)]">
+        <div className="flex h-14 items-center justify-between px-4 sm:px-6 lg:px-10">
+          <img src={waschenLogoWhite} alt="Waschen" className="h-10 w-auto object-contain" />
+          <button
+            type="button"
+            onClick={() => navigate(localStorage.getItem('token') ? '/dashboard' : '/login')}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-[#fbf4e6]/80 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Kembali
+          </button>
         </div>
       </header>
 
-      <main className="relative z-10 max-w-[1100px] w-full mx-auto px-3 sm:px-6 py-5 sm:py-8 pb-[max(1.5rem,env(safe-area-inset-bottom))] grow flex flex-col gap-4 sm:gap-5 min-w-0">
-        {/* Search — form lacak nota */}
-        <section className="relative overflow-hidden rounded-[28px] border border-[#5f1340]/10 bg-white shadow-[0_20px_50px_-24px_rgba(95,19,64,0.35)] min-w-0">
-          <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#5f1340] via-[#8a1c5d] to-[#c45a8a]" />
-          <div className="absolute -top-24 -right-16 w-56 h-56 rounded-full bg-[#5f1340]/[0.06] blur-3xl pointer-events-none" />
-
-          <div className="relative p-5 sm:p-7 flex flex-col gap-5">
-            <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#5f1340] to-[#3d0c29] text-white grid place-items-center shadow-lg shadow-[#5f1340]/30 shrink-0">
-                <Search className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 pt-0.5">
-                <h1 className="text-[1.35rem] sm:text-2xl font-extrabold text-[#2a1420] tracking-tight leading-tight">
-                  Di mana cucian saya?
-                </h1>
-                <p className="text-[13px] text-slate-500 font-medium mt-1 leading-relaxed">
-                  Pakai nomor nota dan kode akses dari WhatsApp — aman, cepat, tanpa login.
+      <main className="w-full flex-1 px-4 py-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8 lg:px-10">
+        {!trackedOrder ? (
+          /* ── Form lacak: tiket kosong yang siap diisi ── */
+          <div className="mx-auto w-full max-w-md sm:pt-4">
+            <div className="overflow-hidden rounded-2xl shadow-[0_18px_40px_-24px_rgba(95,19,64,0.55)]">
+              <div className="relative bg-[#5f1340] px-6 pb-9 pt-6 text-[#fbf4e6]">
+                <img
+                  src={mascotHappy}
+                  alt=""
+                  className="pointer-events-none absolute -bottom-6 -right-3 z-20 w-32 select-none sm:w-36"
+                />
+                <h1 className="pr-28 text-[26px] font-extrabold leading-tight tracking-tight">Lacak cucian</h1>
+                <p className="mt-1.5 pr-28 text-sm leading-relaxed text-[#fbf4e6]/75">
+                  Nomor nota dan kode akses ada di pesan WhatsApp dari Waschen.
                 </p>
               </div>
-            </div>
 
-            <form onSubmit={handleTrack} className="flex flex-col gap-5">
-              <div className="flex flex-col gap-2">
-                <label className="text-[11px] font-bold text-[#5f1340]/80 px-0.5">
-                  Nomor nota
-                </label>
-                <div className="flex gap-2.5">
-                  <div className="relative grow min-w-0">
-                    <input
-                      type="text"
-                      inputMode="text"
-                      autoCapitalize="characters"
-                      autoCorrect="off"
-                      value={notaNumber}
-                      onChange={(e) => setNotaNumber(e.target.value)}
-                      placeholder="WLCG202609150001"
-                      className="w-full min-w-0 bg-[#faf6f8] border border-[#eadfe5] focus:border-[#5f1340] focus:bg-white focus:ring-4 focus:ring-[#5f1340]/10 rounded-2xl py-3.5 pl-11 pr-4 text-[13px] sm:text-sm font-bold text-[#2a1420] outline-none uppercase font-mono transition"
-                    />
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-4 text-[#5f1340]/45 pointer-events-none">
-                      <Package className="h-4 w-4" />
+              <form onSubmit={handleTrack} className="relative bg-white px-6 pb-6 pt-1">
+                {/* -mx-6: lekukan perforasi harus menempel di tepi kartu, bukan di dalam padding form */}
+                <div className="-mx-6">
+                  <Perforation lineClass="border-[#e3d8cd]" />
+                </div>
+                <div className="space-y-5 pt-7">
+                  <div>
+                    <label htmlFor="nota" className="mb-1.5 block text-sm font-semibold">
+                      Nomor nota
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="nota"
+                        type="text"
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        value={notaNumber}
+                        onChange={(e) => setNotaNumber(e.target.value)}
+                        placeholder="WLCG202609150001"
+                        className="h-12 min-w-0 flex-1 rounded-xl border-2 border-[#e3d8cd] px-3.5 font-mono text-sm uppercase outline-none transition-colors placeholder:normal-case placeholder:text-[#bcb0a8] focus:border-[#5f1340]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setIsScannerOpen(true)}
+                        className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#e3d8cd] px-3.5 text-sm font-semibold text-[#5f1340] transition-colors hover:border-[#5f1340]"
+                      >
+                        <Camera className="h-4 w-4" />
+                        Scan
+                      </button>
                     </div>
                   </div>
+
+                  <div>
+                    <span className="mb-1.5 block text-sm font-semibold">Kode akses</span>
+                    <AccessCodeBoxes value={accessCode} onChange={setAccessCode} disabled={isLoading} />
+                  </div>
+
                   <button
-                    type="button"
-                    onClick={() => setIsScannerOpen(true)}
-                    className="shrink-0 px-3.5 sm:px-4 rounded-2xl border border-[#eadfe5] bg-[#faf6f8] hover:bg-[#5f1340] hover:border-[#5f1340] hover:text-white text-[#5f1340] transition-all cursor-pointer flex items-center gap-2 font-bold text-xs"
-                    title="Scan QR / Barcode"
+                    type="submit"
+                    disabled={isLoading || accessCode.length !== 4 || !notaNumber.trim()}
+                    className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#5f1340] text-[15px] font-bold text-white transition-colors hover:bg-[#4a0e32] disabled:cursor-not-allowed disabled:bg-[#d9cdc3]"
                   >
-                    <Camera className="h-5 w-5" />
-                    <span className="hidden sm:inline">Scan</span>
+                    {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    {isLoading ? 'Mencari…' : 'Lacak cucian'}
                   </button>
                 </div>
-              </div>
-
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <label className="text-[11px] font-bold text-[#5f1340]/80 inline-flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5" />
-                    Kode akses
-                  </label>
-                  <span className="text-[10px] font-semibold text-slate-400">
-                    4 digit dari WhatsApp
-                  </span>
-                </div>
-                <AccessCodeBoxes
-                  value={accessCode}
-                  onChange={setAccessCode}
-                  disabled={isLoading}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isLoading || accessCode.length !== 4 || !notaNumber.trim()}
-                className="w-full py-4 px-6 bg-gradient-to-r from-[#5f1340] to-[#7a1852] hover:from-[#4d0f33] hover:to-[#5f1340] disabled:from-slate-300 disabled:to-slate-300 disabled:cursor-not-allowed text-white text-[14px] font-extrabold rounded-2xl shadow-[0_12px_28px_-8px_rgba(95,19,64,0.55)] transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985]"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="w-4.5 h-4.5 animate-spin" />
-                    Mencari nota...
-                  </>
-                ) : (
-                  <>
-                    <Search className="w-4.5 h-4.5" />
-                    Lacak sekarang
-                  </>
-                )}
-              </button>
-
-              <div className="flex items-start gap-2.5 rounded-2xl bg-[#5f1340]/[0.04] border border-[#5f1340]/10 px-3.5 py-3">
-                <ShieldCheck className="h-4 w-4 text-[#5f1340] shrink-0 mt-0.5" />
-                <p className="text-[11.5px] text-slate-600 font-medium leading-relaxed">
-                  Rincian cucian hanya terbuka jika nomor nota dan kode akses cocok. Link saja tidak cukup.
-                </p>
-              </div>
-            </form>
-          </div>
-        </section>
-
-        {trackedOrder ? (
-          <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_0.9fr] gap-4 sm:gap-5 min-w-0">
-            <div className="flex flex-col gap-4 sm:gap-5 min-w-0">
-              <StatusHero
-                status={overallStatus}
-                percent={overallPercent}
-                isDelivery={isDelivery}
-              />
-
-              <section className="bg-white rounded-[22px] border border-[#ebe4e8] shadow-[0_8px_30px_rgba(95,19,64,0.04)] p-4 sm:p-6 flex flex-col gap-4 min-w-0">
-                <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-3">
-                  <div>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                      Nomor nota
-                    </p>
-                    <p className="text-base sm:text-lg font-extrabold text-[#5f1340] font-mono break-all">
-                      {trackedOrder.order_no}
-                    </p>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 mb-4">
-                    Perjalanan cucian Anda
-                  </p>
-                  <ProgressStepper steps={journeySteps} overallStatus={overallStatus} />
-                </div>
-              </section>
-
-              <section className="bg-white rounded-[22px] border border-[#ebe4e8] shadow-[0_8px_30px_rgba(95,19,64,0.04)] p-4 sm:p-6 flex flex-col gap-4 min-w-0">
-                <div>
-                  <h3 className="text-[15px] font-extrabold text-[#5f1340]">Item di nota ini</h3>
-                  <p className="text-[11.5px] text-slate-500 font-medium mt-0.5">
-                    Status tiap item diperbarui secara real-time oleh tim Waschen.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  {(trackedOrder.items || []).map((item, idx) => {
-                    const status = normalizeStatus(item.item_work_status);
-                    const pct = statusPercent(status);
-                    const theme = STATUS_THEMES[status] || STATUS_THEMES.Antrean;
-                    const Icon = STATUS_ICONS[status] || Clock;
-                    const deliveryItem = Boolean(item.is_delivery_item);
-
-                    return (
-                      <div
-                        key={item.id}
-                        className="rounded-2xl border border-[#ebe4e8] bg-[#faf7f9] p-3.5 sm:p-4 flex flex-col gap-3 min-w-0"
-                      >
-                        <div className="flex justify-between items-start gap-3">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-xl bg-white border border-[#ebe4e8] grid place-items-center text-[11px] font-extrabold text-[#5f1340] shrink-0">
-                              {idx + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <h4 className="text-[13px] font-bold text-[#2a2428] leading-snug break-words">
-                                {item.service_name}
-                              </h4>
-                              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                                {formatQty(item.qty, item.unit)}
-                                {deliveryItem ? ' · Antar' : ' · Ambil outlet'}
-                              </p>
-                            </div>
-                          </div>
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full border shrink-0 max-w-[48%] truncate ${theme.chip}`}
-                          >
-                            <Icon className="w-3 h-3 shrink-0" />
-                            {customerLabel(status)}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                          <div className="flex justify-between text-[10px] font-bold text-slate-400">
-                            <span>Progres</span>
-                            <span className="tabular-nums text-slate-600">{pct}%</span>
-                          </div>
-                          <div className="w-full bg-white h-2 rounded-full overflow-hidden border border-[#ebe4e8]">
-                            <div
-                              className={`h-full ${theme.bar} transition-all duration-500 rounded-full`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <p className="text-[11px] text-slate-500 font-medium leading-relaxed">
-                            {customerMessage(status)}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
+              </form>
             </div>
-
-            <aside className="flex flex-col gap-4 sm:gap-5 min-w-0">
-              <section className="bg-white rounded-[22px] border border-[#ebe4e8] shadow-[0_8px_30px_rgba(95,19,64,0.04)] p-4 sm:p-5 flex flex-col gap-3.5 min-w-0">
-                <h4 className="text-[11px] font-extrabold text-[#5f1340] tracking-wide flex items-center gap-1.5 pb-2 border-b border-slate-100">
-                  <Calendar className="h-3.5 w-3.5" />
-                  Detail nota
-                </h4>
-
-                <div className="flex flex-col gap-2.5 text-[12.5px] font-semibold text-slate-600">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Pelanggan</span>
-                    <span className="font-bold text-[#2a2428] text-right break-words min-w-0">
-                      {trackedOrder.customer_name || '—'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Outlet</span>
-                    <span className="font-bold text-[#2a2428] text-right break-words min-w-0">
-                      {trackedOrder.outlet_name || '—'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Pengambilan</span>
-                    <span className="font-bold text-[#2a2428] text-right inline-flex items-center gap-1">
-                      {isDelivery ? (
-                        <>
-                          <Truck className="w-3.5 h-3.5 text-orange-600" /> Delivery
-                        </>
-                      ) : (
-                        <>
-                          <Home className="w-3.5 h-3.5 text-amber-600" /> Ambil di outlet
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Masuk</span>
-                    <span className="font-bold text-[#2a2428] text-right">
-                      {formatDateTime(trackedOrder.order_date)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Estimasi</span>
-                    <span className="font-bold text-[#2a2428] text-right">
-                      {formatDateTime(trackedOrder.estimated_finished_at)}
-                    </span>
-                  </div>
-                  {trackedOrder.picked_up_at ? (
-                    <div className="flex justify-between gap-3">
-                      <span className="text-slate-400 shrink-0">Selesai</span>
-                      <span className="font-bold text-emerald-700 text-right">
-                        {formatDateTime(trackedOrder.picked_up_at)}
-                      </span>
-                    </div>
-                  ) : null}
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Paket</span>
-                    <span className="font-bold text-[#2a2428] text-right break-words min-w-0">
-                      {trackedOrder.speed_name || '—'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-400 shrink-0">Parfum</span>
-                    <span className="font-bold text-[#2a2428] text-right break-words min-w-0">
-                      {trackedOrder.parfume_name || '—'}
-                    </span>
-                  </div>
-
-                  <div className="h-px bg-slate-100 my-1" />
-
-                  <div className="flex justify-between items-center gap-3">
-                    <span className="text-slate-400">Pembayaran</span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-extrabold text-[10px] border ${
-                        trackedOrder.payment_status === 'Lunas'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                          : 'bg-amber-50 text-amber-800 border-amber-100'
-                      }`}
-                    >
-                      {trackedOrder.payment_status === 'Lunas'
-                        ? 'Lunas'
-                        : trackedOrder.payment_status === 'DP'
-                          ? 'DP'
-                          : 'Belum lunas'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-baseline gap-3 mt-0.5">
-                    <span className="text-slate-400 text-xs">Total</span>
-                    <span className="text-lg font-black text-[#5f1340]">
-                      Rp {Number(trackedOrder.grand_total || 0).toLocaleString('id-ID')}
-                    </span>
-                  </div>
-                </div>
-              </section>
-
-              {(trackedOrder.logs || []).length > 0 && (
-                <section className="bg-white rounded-[22px] border border-[#ebe4e8] shadow-[0_8px_30px_rgba(95,19,64,0.04)] p-4 sm:p-5 flex flex-col gap-3.5 min-w-0">
-                  <h4 className="text-[11px] font-extrabold text-[#5f1340] tracking-wide flex items-center gap-1.5 pb-2 border-b border-slate-100">
-                    <Clock className="h-3.5 w-3.5" />
-                    Riwayat status
-                  </h4>
-                  <div className="flex flex-col gap-3.5 pl-0.5 max-h-[360px] overflow-y-auto">
-                    {[...trackedOrder.logs].reverse().map((log, idx) => {
-                      const st = normalizeStatus(log.status);
-                      const theme = STATUS_THEMES[st] || STATUS_THEMES.Antrean;
-                      return (
-                        <div key={`${log.created_at}-${idx}`} className="flex gap-3 text-xs">
-                          <div className="flex flex-col items-center shrink-0">
-                            <div
-                              className="w-2.5 h-2.5 rounded-full mt-1.5"
-                              style={{ backgroundColor: theme.accent }}
-                            />
-                            {idx !== trackedOrder.logs.length - 1 && (
-                              <div className="w-px bg-slate-200 grow min-h-[20px]" />
-                            )}
-                          </div>
-                          <div className="min-w-0 pb-0.5">
-                            <span className="font-bold block text-[12.5px] leading-tight text-[#2a2428]">
-                              {customerLabel(st)}
-                            </span>
-                            {log.notes ? (
-                              <span className="text-[11px] text-slate-500 block mt-0.5 leading-snug">
-                                {log.notes}
-                              </span>
-                            ) : null}
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">
-                              {formatDateTime(log.created_at)}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-            </aside>
+            <p className="mt-4 text-center text-xs text-[#8a7d75]">
+              Kode akses hilang? Minta kasir mengirim ulang nota digital.
+            </p>
           </div>
         ) : (
-          <section className="relative overflow-hidden rounded-[28px] border border-dashed border-[#5f1340]/20 bg-gradient-to-b from-white to-[#faf6f8] px-5 py-12 sm:py-16 flex flex-col items-center justify-center text-center gap-5">
-            <div className="relative">
-              <div className="absolute inset-0 rounded-full bg-[#5f1340]/10 blur-xl scale-150" />
-              <div className="relative w-[76px] h-[76px] rounded-[22px] bg-gradient-to-br from-[#5f1340] to-[#3d0c29] grid place-items-center shadow-xl shadow-[#5f1340]/25">
-                <Package className="h-8 w-8 text-white" />
+          /* ── Hasil ── */
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="flex min-w-0 flex-col gap-6">
+              {/* Tiket status */}
+              <div className="overflow-hidden rounded-2xl shadow-[0_18px_40px_-26px_rgba(95,19,64,0.6)]">
+                <div className="relative bg-[#5f1340] px-5 pb-6 pt-5 text-[#fbf4e6] sm:px-7 sm:pb-7 sm:pt-6">
+                  <img
+                    src={celebrate ? mascotHappy : mascotWink}
+                    alt=""
+                    className="pointer-events-none absolute right-2 top-12 z-20 w-24 select-none sm:right-6 sm:top-auto sm:-bottom-5 sm:w-36"
+                  />
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="min-w-0 truncate text-sm text-[#fbf4e6]/70">
+                      Nota <span className="font-mono font-semibold text-[#fbf4e6]">{trackedOrder.order_no}</span>
+                    </p>
+                    <div className="relative z-30 flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => fetchOrder(notaNumber, accessCode)}
+                        disabled={isLoading}
+                        aria-label="Perbarui status"
+                        title="Perbarui status"
+                        className="grid h-8 w-8 place-items-center rounded-lg text-[#fbf4e6]/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-60"
+                      >
+                        <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetTracking}
+                        className="h-8 rounded-lg px-2.5 text-sm font-semibold text-[#e3b65c] transition-colors hover:bg-white/10"
+                      >
+                        Nota lain
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 pr-24 sm:pr-44">
+                    <p className="text-sm font-medium text-[#e3b65c]">
+                      {isDelivery ? 'Diantar ke alamat' : 'Ambil di outlet'}
+                    </p>
+                    <p className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight sm:text-[40px]">
+                      {customerLabel(overallStatus)}
+                    </p>
+                  </div>
+
+                  <div className="mt-7 sm:pr-44">
+                    <Stepper steps={journeySteps} overallStatus={overallStatus} />
+                  </div>
+                </div>
+
+                <div className="relative bg-[#fbf4e6]">
+                  <Perforation />
+                  <dl className="grid grid-cols-3 divide-x divide-[#eadcc6] px-1 py-4 sm:py-5">
+                    <Fact label="Progres" value={`${percent}%`} />
+                    <Fact label="Item selesai" value={`${finishedCount}/${items.length}`} />
+                    <Fact label="Estimasi" value={formatDay(trackedOrder.estimated_finished_at)} />
+                  </dl>
+                </div>
               </div>
+
+              {/* Item */}
+              <section>
+                <div className="mb-3 flex items-end justify-between gap-3 px-1">
+                  <h2 className="text-lg font-bold">
+                    Item cucian <span className="ml-1 text-sm font-medium text-[#8a7d75]">{items.length} item</span>
+                  </h2>
+                  {items.length > 3 && (
+                    <button type="button" onClick={toggleAll} className="text-sm font-semibold text-[#5f1340] hover:underline">
+                      {allOpen ? 'Tutup semua' : 'Buka semua'}
+                    </button>
+                  )}
+                </div>
+                {items.length ? (
+                  <ul className="space-y-3">
+                    {items.map((item) => (
+                      <ItemCard
+                        key={item.id}
+                        item={item}
+                        steps={item.is_delivery_item ? deliverySteps : pickupSteps}
+                        open={openItems.has(item.id)}
+                        onToggle={() => toggleItem(item.id)}
+                        onOpenPhoto={(photos, index) => setLightbox({ photos, index })}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="rounded-2xl bg-white px-5 py-6 text-sm text-[#8a7d75] ring-1 ring-[#ebe1d8]">
+                    Belum ada item di nota ini.
+                  </p>
+                )}
+              </section>
             </div>
-            <div className="flex flex-col gap-1.5 max-w-sm">
-              <h3 className="text-[16px] font-extrabold text-[#2a1420]">
-                Siap melacak cucian Anda
-              </h3>
-              <p className="text-[13px] text-slate-500 leading-relaxed font-medium">
-                Isi nomor nota dan 4 digit kode akses di atas, atau scan QR pada nota lalu masukkan kodenya.
-              </p>
-            </div>
-          </section>
+
+            {/* Struk */}
+            <aside className="min-w-0 lg:sticky lg:top-[80px]" style={{ filter: 'drop-shadow(0 1px 2px rgba(42,29,35,0.10))' }}>
+              <div className="rounded-t-2xl bg-white px-5 pb-4 pt-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#8a7d75]">Rincian nota</p>
+                    <p className="mt-0.5 truncate font-mono text-sm font-semibold">{trackedOrder.order_no}</p>
+                  </div>
+                  <Stamp label={paymentLabel} />
+                </div>
+
+                <div className="my-4 border-t-2 border-dashed border-[#ebe1d8]" />
+
+                <dl className="space-y-2.5 text-sm">
+                  {[
+                    ['Pelanggan', trackedOrder.customer_name || '—'],
+                    ['Outlet', trackedOrder.outlet_name || '—'],
+                    ['Masuk', formatDate(trackedOrder.order_date)],
+                    ['Estimasi selesai', formatDate(trackedOrder.estimated_finished_at)],
+                    ...(trackedOrder.picked_up_at ? [['Diambil', formatDate(trackedOrder.picked_up_at)]] : []),
+                    ['Tipe', pricing?.isExpress ? 'Express' : trackedOrder.speed_name || 'Reguler'],
+                    ['Parfum', trackedOrder.parfume_name || '—'],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex items-baseline justify-between gap-4">
+                      <dt className="shrink-0 text-[#8a7d75]">{k}</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="my-4 border-t-2 border-dashed border-[#ebe1d8]" />
+
+                {/* Layanan per item — seperti baris item di nota cetak */}
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#8a7d75]">Layanan</p>
+                <ul className="space-y-2.5 text-sm">
+                  {items.map((it) => {
+                    const cancelledItem = normalizeStatus(it.item_work_status) === 'Dibatalkan';
+                    return (
+                      <li key={it.id} className={cancelledItem ? 'opacity-50' : ''}>
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className={`min-w-0 break-words font-medium ${cancelledItem ? 'line-through' : ''}`}>{it.service_name}</span>
+                          <span className="shrink-0 tabular-nums">{formatRp(it.subtotal)}</span>
+                        </div>
+                        <p className="text-xs tabular-nums text-[#8a7d75]">
+                          {formatQty(it.qty, it.unit)} × {formatRp(it.unit_price)}
+                          {cancelledItem ? ' · dibatalkan' : ''}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <div className="my-4 border-t-2 border-dashed border-[#ebe1d8]" />
+
+                {/* Promo: label + persen hemat */}
+                {pricing?.discount > 0 && (
+                  <div className="mb-4 flex items-center gap-3 rounded-xl bg-gradient-to-r from-[#fdf3dc] to-[#fbe9c4] px-3.5 py-3 ring-1 ring-[#efd59a]">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#c0841f] text-white">
+                      <Tag className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#94641a]">Promo dipakai</p>
+                      <p className="truncate text-sm font-bold text-[#5c3d0d]">{pricing.promoName}</p>
+                    </div>
+                    {pricing.savePct > 0 && (
+                      <span className="shrink-0 -rotate-3 rounded-lg bg-[#5f1340] px-2 py-1 text-xs font-extrabold text-white">
+                        −{pricing.savePct}%
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <dl className="space-y-2.5 text-sm">
+                  {pricing?.showBreakdown && (
+                    <>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-[#8a7d75]">Subtotal</dt>
+                        <dd className="tabular-nums">{formatRp(pricing.subtotal)}</dd>
+                      </div>
+                      {pricing.surcharge > 0 && (
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-[#8a7d75]">Biaya express</dt>
+                          <dd className="tabular-nums">+{formatRp(pricing.surcharge)}</dd>
+                        </div>
+                      )}
+                      {pricing.discount > 0 && (
+                        <>
+                          <div className="flex justify-between gap-4">
+                            <dt className="text-[#8a7d75]">Harga normal</dt>
+                            <dd className="tabular-nums text-[#8a7d75] line-through decoration-[#c0841f]/70">{formatRp(pricing.original)}</dd>
+                          </div>
+                          <div className="flex justify-between gap-4">
+                            <dt className="text-[#8a7d75]">Potongan promo</dt>
+                            <dd className="font-semibold tabular-nums text-[#2c6e45]">−{formatRp(pricing.discount)}</dd>
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
+                  <div className="flex items-baseline justify-between gap-4 pt-1">
+                    <dt className="font-semibold">Total</dt>
+                    <dd className="text-xl font-extrabold tabular-nums text-[#5f1340]">{formatRp(trackedOrder.grand_total)}</dd>
+                  </div>
+                </dl>
+                {pricing?.discount > 0 && (
+                  <p className="mt-3 rounded-lg bg-[#eaf5ee] py-2 text-center text-sm font-semibold text-[#2c6e45]">
+                    Anda hemat {formatRp(pricing.discount)}
+                  </p>
+                )}
+
+                <div className="my-4 border-t-2 border-dashed border-[#ebe1d8]" />
+                <NotaPerhatian />
+              </div>
+              <ReceiptEdge />
+            </aside>
+          </div>
         )}
       </main>
     </div>

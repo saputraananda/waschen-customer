@@ -33,32 +33,148 @@ const extractOrderNo = (raw) => {
   return text;
 };
 
-/** Bersihkan catatan teknis QC agar ramah pelanggan */
-const sanitizeLogNotes = (notes) => {
-  const raw = String(notes || '').trim();
-  if (!raw) return null;
-  const m = raw.match(/^\[\w+\]\s*QC\s+\w+\s*[—–-]\s*\w+(?:\s*:\s*(.+))?$/i);
-  if (m) return m[1]?.trim() || null;
-  if (/^\[(\w+)\]/.test(raw)) return null;
-  return raw;
+/**
+ * Teks isian frontliner (catatan item, merek, warna, …): rapikan baris baru dan buang placeholder "-".
+ * Baris baru dipertahankan karena catatan sering berupa daftar pakaian.
+ */
+const cleanText = (value, max = 1000) => {
+  const s = String(value ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
+  if (!s || /^[-–—.\s]+$/.test(s)) return null;
+  return s.slice(0, max);
+};
+
+const ITEM_ATTRIBUTES = [
+  ['brand', 'Merek'],
+  ['color', 'Warna'],
+  ['material', 'Bahan'],
+  ['size', 'Ukuran'],
+];
+
+/**
+ * Waktu selesai tiap tahap per item (tr_item_progress, hanya yang berstatus done).
+ * Hasil: Map<itemId, { frontliner, washing, ironing, packing, delivery, handover }> — ISO waktu terakhir.
+ * Hanya waktu yang dikirim ke pelanggan; nama petugas / hasil QC internal tidak ikut.
+ */
+const loadStageTimes = async (transactionId) => {
+  try {
+    const [rows] = await myWaschenPool.query(
+      `SELECT transaction_detail_id, stage, MAX(COALESCE(completed_at, created_at)) AS done_at
+       FROM tr_item_progress
+       WHERE transaction_id = ? AND status = 'done'
+       GROUP BY transaction_detail_id, stage`,
+      [transactionId]
+    );
+    const map = new Map();
+    for (const r of rows) {
+      const key = Number(r.transaction_detail_id);
+      if (!map.has(key)) map.set(key, {});
+      map.get(key)[r.stage] = r.done_at;
+    }
+    return map;
+  } catch (err) {
+    if (err?.code === 'ER_NO_SUCH_TABLE') return new Map();
+    throw err;
+  }
+};
+
+/**
+ * Foto kondisi item yang diambil frontliner saat membuat nota (tr_transaction_detail_photo, bisa >1).
+ * File disimpan & dilayani server POS → path /uploads/... diubah jadi URL absolut POS.
+ * Env WASCHEN_POS_PUBLIC_URL (sama dengan Waschen Mobile); default POS produksi.
+ * Item lama tanpa tabel foto → fallback tr_transaction_detail.photo_url.
+ */
+const posBase = () =>
+  String(process.env.WASCHEN_POS_PUBLIC_URL || 'https://pos.mywaschen.com').replace(/\/+$/, '');
+const posUrl = (u) => {
+  const s = String(u || '').trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  return `${posBase()}${s.startsWith('/') ? '' : '/'}${s}`;
+};
+
+const loadItemPhotos = async (items) => {
+  const byItem = new Map();
+  const ids = (items || []).map((it) => Number(it.id)).filter(Boolean);
+  if (ids.length) {
+    try {
+      const [rows] = await myWaschenPool.query(
+        `SELECT transaction_detail_id, photo_url
+         FROM tr_transaction_detail_photo
+         WHERE transaction_detail_id IN (?)
+         ORDER BY transaction_detail_id ASC, id ASC`,
+        [ids]
+      );
+      for (const r of rows) {
+        const url = posUrl(r.photo_url);
+        if (!url) continue;
+        const key = Number(r.transaction_detail_id);
+        if (!byItem.has(key)) byItem.set(key, []);
+        if (!byItem.get(key).includes(url)) byItem.get(key).push(url);
+      }
+    } catch (err) {
+      if (err?.code !== 'ER_NO_SUCH_TABLE') throw err;
+    }
+  }
+  for (const it of items || []) {
+    const key = Number(it.id);
+    if (!byItem.get(key)?.length && it.photo_url) byItem.set(key, [posUrl(it.photo_url)]);
+  }
+  return byItem;
+};
+
+/** Item kiloan = satuan kg (rincian jenis pakaian & ketentuan kiloan hanya untuk ini). */
+const isKgUnit = (unit) => /^\s*(kg|kilo)/i.test(String(unit || ''));
+
+/**
+ * Rincian jenis pakaian kiloan (tr_item_kg_detail, diisi Frontliner/Tim Cuci di Waschen Mobile).
+ * Sama dengan Waschen Mobile: pakai versi terbaru (progress_id terbesar) per item, digabung lintas plastik.
+ * Hasil: Map<itemId, [{ name, qty }]>
+ */
+const loadKgDetails = async (itemIds) => {
+  const map = new Map();
+  if (!itemIds.length) return map;
+  try {
+    const [rows] = await myWaschenPool.query(
+      `SELECT d.transaction_detail_id, d.item_kg_id, COALESCE(k.name, d.item_name) AS name, d.qty_pcs
+       FROM tr_item_kg_detail d
+       JOIN (SELECT transaction_detail_id, MAX(progress_id) AS pid
+             FROM tr_item_kg_detail WHERE transaction_detail_id IN (?)
+             GROUP BY transaction_detail_id) last
+         ON last.transaction_detail_id = d.transaction_detail_id AND last.pid = d.progress_id
+       LEFT JOIN mst_item_kg k ON k.id = d.item_kg_id
+       ORDER BY d.transaction_detail_id ASC, COALESCE(k.sort_order, 9999) ASC, d.bag_no ASC, d.id ASC`,
+      [itemIds]
+    );
+    for (const r of rows) {
+      const itemId = Number(r.transaction_detail_id);
+      const name = String(r.name || '').trim();
+      if (!name) continue;
+      if (!map.has(itemId)) map.set(itemId, []);
+      const list = map.get(itemId);
+      const row = list.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (row) row.qty += Number(r.qty_pcs) || 0;
+      else list.push({ name, qty: Number(r.qty_pcs) || 0 });
+    }
+  } catch (err) {
+    if (err?.code !== 'ER_NO_SUCH_TABLE' && err?.code !== 'ER_BAD_FIELD_ERROR') throw err;
+  }
+  return map;
 };
 
 const loadTrackingPayload = async (trx) => {
   const [items] = await myWaschenPool.query(
-    `SELECT id, service_name, qty, unit, item_work_status, item_completed_at, fulfillment_type
+    `SELECT id, service_name, qty, unit, unit_price, subtotal, item_work_status, item_completed_at, fulfillment_type,
+            requires_ironing, created_at, condition_notes, brand, color, material, size, photo_url
      FROM tr_transaction_detail
      WHERE transaction_id = ? AND is_production = 1
      ORDER BY id ASC`,
     [trx.id]
   );
 
-  const [logs] = await myWaschenPool.query(
-    `SELECT status, notes, created_at
-     FROM tr_transaction_status_log
-     WHERE transaction_id = ?
-     ORDER BY created_at ASC, id ASC`,
-    [trx.id]
-  );
+  const stageTimes = await loadStageTimes(trx.id);
+  const itemPhotos = await loadItemPhotos(items);
+  const kgItems = (items || []).filter((it) => isKgUnit(it.unit));
+  const kgDetails = await loadKgDetails(kgItems.map((it) => Number(it.id)));
 
   const hasDeliveryItem = (items || []).some(
     (it) => it.fulfillment_type === 'Delivery_Kurir' && it.item_work_status !== 'Dibatalkan'
@@ -72,15 +188,31 @@ const loadTrackingPayload = async (trx) => {
     work_status: Number(trx.work_status) || 0,
     is_delivery: isDelivery ? 1 : 0,
     journey: isDelivery ? 'delivery' : 'pickup',
-    items: (items || []).map(({ fulfillment_type, ...rest }) => ({
-      ...rest,
-      fulfillment_type: fulfillment_type || (isDelivery ? 'Delivery_Kurir' : 'Ambil_Di_Outlet'),
-      is_delivery_item: fulfillment_type === 'Delivery_Kurir' || (!fulfillment_type && isDelivery),
-    })),
-    logs: (logs || []).map((l) => ({
-      status: l.status,
-      notes: sanitizeLogNotes(l.notes),
-      created_at: l.created_at,
+    items: (items || []).map((it) => ({
+      id: it.id,
+      service_name: it.service_name,
+      qty: it.qty,
+      unit: it.unit,
+      unit_price: Number(it.unit_price) || 0,
+      subtotal: Number(it.subtotal) || 0,
+      // Kiloan: rincian jenis pakaian (kosong = belum dihitung tim)
+      is_kiloan: isKgUnit(it.unit),
+      kg_details: isKgUnit(it.unit) ? kgDetails.get(Number(it.id)) || [] : [],
+      item_work_status: it.item_work_status,
+      item_completed_at: it.item_completed_at,
+      created_at: it.created_at,
+      // Item tanpa setrika melewati tahap Penyetrikaan
+      requires_ironing: Number(it.requires_ironing) === 0 ? 0 : 1,
+      // Catatan yang diisi frontliner saat membuat nota + detail item (merek, warna, …)
+      note: cleanText(it.condition_notes),
+      attributes: ITEM_ATTRIBUTES
+        .map(([col, label]) => ({ label, value: cleanText(it[col], 60) }))
+        .filter((a) => a.value),
+      stage_times: stageTimes.get(Number(it.id)) || {},
+      // Foto kondisi item dari frontliner saat nota dibuat (URL absolut ke server POS)
+      photos: itemPhotos.get(Number(it.id)) || [],
+      fulfillment_type: it.fulfillment_type || (isDelivery ? 'Delivery_Kurir' : 'Ambil_Di_Outlet'),
+      is_delivery_item: it.fulfillment_type === 'Delivery_Kurir' || (!it.fulfillment_type && isDelivery),
     })),
   };
 };
@@ -94,8 +226,13 @@ const findTransaction = async (key) => {
           t.order_category,
           t.total_weight_kg,
           t.total_pcs,
-          t.speed_name,
+          t.speed_id,
+          COALESCE(sp.name, t.speed_name) AS speed_name,
           t.parfume_name,
+          t.subtotal,
+          t.speed_surcharge,
+          t.discount_amount,
+          t.discount_notes,
           t.grand_total,
           t.payment_status,
           t.work_status,
@@ -109,6 +246,7 @@ const findTransaction = async (key) => {
        FROM tr_transaction t
        LEFT JOIN mst_customer c ON c.id = t.customer_id
        LEFT JOIN mst_outlet   o ON o.id = t.outlet_id
+       LEFT JOIN mst_service_speed sp ON sp.id = t.speed_id
        WHERE t.order_no = ? OR t.barcode = ?
        ORDER BY CASE WHEN t.order_no = ? THEN 0 ELSE 1 END
        LIMIT 1`,
@@ -124,8 +262,13 @@ const findTransaction = async (key) => {
           t.order_category,
           t.total_weight_kg,
           t.total_pcs,
-          t.speed_name,
+          t.speed_id,
+          COALESCE(sp.name, t.speed_name) AS speed_name,
           t.parfume_name,
+          t.subtotal,
+          t.speed_surcharge,
+          t.discount_amount,
+          t.discount_notes,
           t.grand_total,
           t.payment_status,
           t.work_status,
@@ -138,6 +281,7 @@ const findTransaction = async (key) => {
        FROM tr_transaction t
        LEFT JOIN mst_customer c ON c.id = t.customer_id
        LEFT JOIN mst_outlet   o ON o.id = t.outlet_id
+       LEFT JOIN mst_service_speed sp ON sp.id = t.speed_id
        WHERE t.order_no = ? OR t.barcode = ?
        ORDER BY CASE WHEN t.order_no = ? THEN 0 ELSE 1 END
        LIMIT 1`,

@@ -84,7 +84,7 @@ export const loginUser = async (req, res) => {
         assignedOutletId = roleRows[0].outlet_id;
 
         if (assignedOutletId) {
-          const [outletRows] = await mainPool.query(
+          const [outletRows] = await myWaschenPool.query(
             'SELECT name, full_name FROM mst_outlet WHERE id = ? LIMIT 1',
             [assignedOutletId]
           );
@@ -98,7 +98,7 @@ export const loginUser = async (req, res) => {
     // Fetch all outlets for company_id = 1
     let outlets = [];
     if (user.company_id === 1) {
-      const [outletRows] = await mainPool.query(
+      const [outletRows] = await myWaschenPool.query(
         'SELECT id, name, full_name FROM mst_outlet ORDER BY name ASC'
       );
       outlets = outletRows;

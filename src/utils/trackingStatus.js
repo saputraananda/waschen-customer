@@ -102,3 +102,49 @@ export function getStepIndex(steps, statusName) {
   const key = normalizeStatus(statusName);
   return steps.findIndex((s) => s.name === key);
 }
+
+/**
+ * Timeline progres SATU item.
+ * - Langkah mengikuti jenis pengambilan item (diantar / ambil di outlet).
+ * - Item yang tidak disetrika (requires_ironing = 0) tidak menampilkan langkah Penyetrikaan.
+ * - Waktu tiap langkah = saat item MASUK ke langkah itu, yaitu saat tahap sebelumnya selesai
+ *   (stage_times dari server). Langkah tanpa catatan waktu tetap tampil selesai tanpa jam.
+ *
+ * @returns {Array<{name,label,hint,percentage,state:'done'|'current'|'upcoming',at:string|null}>}
+ */
+export function buildItemTimeline(item, journeySteps) {
+  const status = normalizeStatus(item?.item_work_status);
+  const times = item?.stage_times || {};
+  const noIroning = Number(item?.requires_ironing) === 0;
+  const finished = status === 'Selesai';
+  const cancelled = status === 'Dibatalkan';
+
+  const steps = journeySteps.filter(
+    (st) => !(st.name === 'Penyetrikaan' && noIroning && status !== 'Penyetrikaan' && !times.ironing)
+  );
+  const currentIdx = steps.findIndex((st) => st.name === status);
+
+  const timeFor = (name) => {
+    switch (name) {
+      case 'Antrean': return item?.created_at || null;
+      case 'Pencucian': return times.frontliner || null;
+      case 'Penyetrikaan': return times.washing || null;
+      case 'Pengemasan': return times.ironing || (noIroning ? times.washing : null) || null;
+      case 'Siap Diambil':
+      case 'Siap Diantar': return times.packing || null;
+      case 'Sedang Diantar': return times.delivery || null;
+      case 'Selesai': return item?.item_completed_at || times.handover || null;
+      default: return null;
+    }
+  };
+
+  return steps.map((step, idx) => {
+    let state = 'upcoming';
+    if (!cancelled && currentIdx >= 0) {
+      if (finished && idx <= currentIdx) state = 'done';
+      else if (idx < currentIdx) state = 'done';
+      else if (idx === currentIdx) state = 'current';
+    }
+    return { ...step, state, at: state === 'upcoming' ? null : timeFor(step.name) };
+  });
+}

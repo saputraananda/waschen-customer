@@ -13,7 +13,7 @@ export default function RequireAuth({ children }) {
   return children;
 }
 
-/** Halaman login/register: kalau sudah login, lempar ke dashboard. */
+/** Halaman login: kalau sudah login, lempar ke dashboard. */
 export function GuestOnly({ children }) {
   const token = localStorage.getItem('token');
   if (token) {

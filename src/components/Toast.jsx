@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 
 export default function Toast({ isOpen, onClose, title, message, type = 'success' }) {
   useEffect(() => {
@@ -18,6 +18,10 @@ export default function Toast({ isOpen, onClose, title, message, type = 'success
       {type === 'success' ? (
         <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
           <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
+        </div>
+      ) : type === 'info' ? (
+        <div className="p-1.5 bg-[#f5efe8] text-[#5f1340] rounded-lg">
+          <Info className="h-5 w-5 flex-shrink-0" />
         </div>
       ) : (
         <div className="p-1.5 bg-rose-50 text-rose-600 rounded-lg">

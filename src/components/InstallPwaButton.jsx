@@ -34,10 +34,10 @@ export default function InstallPwaButton() {
             <button
                 type="button"
                 onClick={handleClick}
-                className="w-full py-2.5 px-4 bg-[#5f1340] hover:bg-[#4a0d31] active:scale-98 text-white rounded-lg font-black text-xs transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-[#5f1340] bg-[#5f1340] px-2 text-[13px] font-bold text-white lg:h-11 lg:text-sm transition-colors hover:bg-[#4a0d31]"
             >
-                <Download className="h-4 w-4" />
-                <span>Download Aplikasi My Waschen</span>
+                <Download className="h-4 w-4 shrink-0" />
+                <span className="truncate">Get the App</span>
             </button>
 
             {showGuide && (
@@ -46,7 +46,7 @@ export default function InstallPwaButton() {
                         <div className="flex items-center justify-between pb-3 border-b border-[#e0e0e0]">
                             <div className="flex items-center gap-2">
                                 <Smartphone className="h-4 w-4 text-[#5f1340]" />
-                                <span className="font-bold text-sm text-[#313030]">Pasang Aplikasi My Waschen</span>
+                                <span className="font-bold text-sm text-[#313030]">Install My Waschen App</span>
                             </div>
                             <button
                                 type="button"
@@ -62,18 +62,18 @@ export default function InstallPwaButton() {
                                 <>
                                     <p className="font-bold text-[#313030]">iPhone / iPad (Safari):</p>
                                     <ol className="list-decimal list-inside space-y-2 leading-relaxed bg-slate-50 p-3 rounded-xl border border-[#e0e0e0]">
-                                        <li>Ketuk ikon <Share className="inline h-3.5 w-3.5 text-[#5f1340]" /> <span className="font-bold text-[#5f1340]">Bagikan</span> di bawah Safari.</li>
-                                        <li>Pilih <Plus className="inline h-3.5 w-3.5 text-[#5f1340]" /> <span className="font-bold text-[#5f1340]">Tambah ke Layar Utama</span>.</li>
-                                        <li>Ketuk <span className="font-bold text-[#5f1340]">Tambah</span> di kanan atas.</li>
+                                        <li>Tap the <Share className="inline h-3.5 w-3.5 text-[#5f1340]" /> <span className="font-bold text-[#5f1340]">Share</span> icon at the bottom of Safari.</li>
+                                        <li>Select <Plus className="inline h-3.5 w-3.5 text-[#5f1340]" /> <span className="font-bold text-[#5f1340]">Add to Home Screen</span>.</li>
+                                        <li>Tap <span className="font-bold text-[#5f1340]">Add</span> in the top-right corner.</li>
                                     </ol>
                                 </>
                             ) : (
                                 <>
                                     <p className="font-bold text-[#313030]">Android / Chrome / Edge:</p>
                                     <ol className="list-decimal list-inside space-y-2 leading-relaxed bg-slate-50 p-3 rounded-xl border border-[#e0e0e0]">
-                                        <li>Buka menu <span className="font-bold text-[#5f1340]">titik tiga (⋮)</span> di pojok kanan atas.</li>
-                                        <li>Pilih <span className="font-bold text-[#5f1340]">Install App</span> / <span className="font-bold text-[#5f1340]">Tambahkan ke Layar Utama</span>.</li>
-                                        <li>Konfirmasi pemasangan.</li>
+                                        <li>Open the <span className="font-bold text-[#5f1340]">three-dot menu (⋮)</span> in the top-right corner.</li>
+                                        <li>Pilih <span className="font-bold text-[#5f1340]">Install App</span> / <span className="font-bold text-[#5f1340]">Add to Home Screen</span>.</li>
+                                        <li>Confirm the installation.</li>
                                     </ol>
                                 </>
                             )}
@@ -84,7 +84,7 @@ export default function InstallPwaButton() {
                             onClick={() => setShowGuide(false)}
                             className="w-full py-2.5 bg-[#5f1340] text-white font-black text-xs rounded-lg hover:bg-[#4a0d31] transition-colors cursor-pointer"
                         >
-                            Mengerti
+                            Got it
                         </button>
                     </div>
                 </div>
