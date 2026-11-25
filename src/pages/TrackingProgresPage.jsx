@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { ArrowLeft, Camera, ChevronDown, ChevronLeft, ChevronRight, ImageOff, Loader2, RefreshCw, Scale, Shirt, Tag, X, Check } from 'lucide-react';
+import { ArrowLeft, Camera, ChevronDown, ChevronLeft, ChevronRight, ImageOff, Loader2, Scale, Shirt, Tag, X, Check } from 'lucide-react';
 import Toast from '../components/Toast.jsx';
 import NotaScanner, { extractOrderNo } from '../components/NotaScanner.jsx';
 import waschenLogoWhite from '../assets/images/waschen_white.png';
@@ -145,48 +145,160 @@ function Stamp({ label }) {
   );
 }
 
-/** Perjalanan cucian di dalam tiket (latar maroon). Label per langkah hanya di layar ≥ sm. */
-function Stepper({ steps, overallStatus }) {
-  const activeIdx = Math.max(0, getStepIndex(steps, overallStatus));
-  const inset = `${50 / Math.max(1, steps.length)}%`;
+/** Daftar item di satu langkah (popover dari angka di stepper). */
+function StepItemsPopover({ step, items, align = 'center' }) {
+  const pos = align === 'left' ? 'left-0' : align === 'right' ? 'right-0' : 'left-1/2 -translate-x-1/2';
   return (
-    <div>
-      <div className="relative flex">
-        <div className="absolute top-[5px] h-0.5 rounded-full bg-white/20" style={{ left: inset, right: inset }}>
+    <div
+      role="dialog"
+      className={`absolute top-full z-40 mt-2 w-60 rounded-xl bg-white p-3 text-left text-[#2a1d23] shadow-[0_18px_40px_-12px_rgba(42,4,25,0.55)] ring-1 ring-[#ebe1d8] ${pos}`}
+    >
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[#94641a]">
+        {step.label} · {items.length} item
+      </p>
+      <ul className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
+        {items.map((it) => (
+          <li key={it.id} className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="min-w-0 break-words font-medium leading-snug">{it.service_name}</span>
+            <span className="shrink-0 text-xs tabular-nums text-[#8a7d75]">{formatQty(it.qty, it.unit)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Perjalanan cucian di dalam tiket (latar maroon). Label per langkah hanya di layar ≥ sm.
+ * groups[i] = item yang SEDANG di langkah i. Nota bisa campuran (mis. 3 item dikemas,
+ * 2 masih disetrika): garis emas penuh = item paling lambat (status nota), garis emas tipis
+ * = sampai item paling maju, angka di atas titik = jumlah item (hover / klik → daftar item).
+ */
+function Stepper({ steps, overallStatus, groups = [] }) {
+  const [openIdx, setOpenIdx] = useState(null);
+  const rootRef = useRef(null);
+  const counts = steps.map((_, i) => groups[i]?.length || 0);
+  const activeIdx = Math.max(0, getStepIndex(steps, overallStatus));
+  const occupied = counts.map((c, i) => (c > 0 ? i : -1)).filter((i) => i >= 0);
+  const leadIdx = occupied.length ? Math.max(activeIdx, ...occupied) : activeIdx;
+  const mixed = occupied.length > 1;
+  const span = Math.max(1, steps.length - 1);
+  const inset = `${50 / Math.max(1, steps.length)}%`;
+  const last = steps.length - 1;
+
+  // Tutup popover saat klik di luar / tekan Esc
+  useEffect(() => {
+    if (openIdx == null) return undefined;
+    const onDown = (e) => { if (!rootRef.current?.contains(e.target)) setOpenIdx(null); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpenIdx(null); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openIdx]);
+
+  const toggle = (i) => setOpenIdx((cur) => (cur === i ? null : i));
+
+  return (
+    <div ref={rootRef}>
+      <div className={`relative flex ${mixed ? 'pt-7' : ''}`}>
+        <div
+          className={`absolute h-0.5 rounded-full bg-white/20 ${mixed ? 'top-[33px]' : 'top-[5px]'}`}
+          style={{ left: inset, right: inset }}
+        >
+          {/* sampai item paling maju */}
           <div
-            className="h-full rounded-full bg-[#e3b65c] transition-all duration-500"
-            style={{ width: `${steps.length > 1 ? (activeIdx / (steps.length - 1)) * 100 : 0}%` }}
+            className="absolute inset-y-0 left-0 rounded-full bg-[#e3b65c]/45 transition-all duration-500"
+            style={{ width: `${(leadIdx / span) * 100}%` }}
+          />
+          {/* sampai item paling lambat (status nota) */}
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-[#e3b65c] transition-all duration-500"
+            style={{ width: `${(activeIdx / span) * 100}%` }}
           />
         </div>
         {steps.map((st, i) => {
-          const done = i < activeIdx;
+          const n = counts[i];
+          const done = i < activeIdx && n === 0;
           const active = i === activeIdx;
+          const ahead = n > 0 && i > activeIdx;
+          const align = i === 0 ? 'left' : i === last ? 'right' : 'center';
           return (
-            <div key={st.name} className="relative flex min-w-0 flex-1 flex-col items-center">
+            <div key={st.name} className="group/step relative flex min-w-0 flex-1 flex-col items-center">
+              {mixed && n > 0 && (
+                <div className="absolute -top-7 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => toggle(i)}
+                    aria-expanded={openIdx === i}
+                    aria-label={`${n} item di tahap ${st.label}`}
+                    className={`grid h-6 min-w-6 cursor-pointer place-items-center rounded-full px-1.5 text-xs font-extrabold tabular-nums shadow-sm transition-transform hover:scale-110 ${
+                      active ? 'bg-[#fbf4e6] text-[#5f1340]' : 'bg-[#e3b65c] text-[#5f1340]'
+                    } ${openIdx === i ? 'scale-110 ring-2 ring-white/70' : ''}`}
+                  >
+                    {n}
+                  </button>
+                </div>
+              )}
               <span
                 className={`h-3 w-3 rounded-full ${
-                  done
-                    ? 'bg-[#e3b65c]'
-                    : active
-                      ? 'bg-[#fbf4e6] ring-[3px] ring-[#e3b65c]'
-                      : 'border-2 border-white/30 bg-[#5f1340]'
+                  active
+                    ? 'bg-[#fbf4e6] ring-[3px] ring-[#e3b65c]'
+                    : ahead
+                      ? 'bg-[#e3b65c] ring-[3px] ring-[#e3b65c]/35'
+                      : done
+                        ? 'bg-[#e3b65c]'
+                        : 'border-2 border-white/30 bg-[#5f1340]'
                 }`}
               />
               <span
                 className={`mt-2.5 hidden text-center text-xs leading-tight sm:block ${
-                  active ? 'font-semibold text-[#fbf4e6]' : done ? 'text-[#fbf4e6]/75' : 'text-[#fbf4e6]/40'
+                  active || ahead ? 'font-semibold text-[#fbf4e6]' : done ? 'text-[#fbf4e6]/75' : 'text-[#fbf4e6]/40'
                 }`}
               >
                 {st.label}
               </span>
+              {/* Desktop: muncul saat angka di-hover (klik = tetap terbuka) */}
+              {mixed && n > 0 && (
+                <div className={openIdx === i ? 'hidden sm:block' : 'hidden sm:group-hover/step:block'}>
+                  <StepItemsPopover step={st} items={groups[i]} align={align} />
+                </div>
+              )}
             </div>
           );
         })}
       </div>
-      <p className="mt-3 text-sm sm:hidden">
-        <span className="font-semibold text-[#fbf4e6]">{steps[activeIdx]?.label}</span>
-        <span className="text-[#fbf4e6]/60"> · tahap {activeIdx + 1} dari {steps.length}</span>
-      </p>
+
+      {/* HP: label per langkah disembunyikan → chip ringkas, ketuk untuk lihat item */}
+      {mixed ? (
+        <div className="relative mt-3 sm:hidden">
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {occupied.map((i) => (
+              <button
+                key={steps[i].name}
+                type="button"
+                onClick={() => toggle(i)}
+                aria-expanded={openIdx === i}
+                className={`rounded-full px-2.5 py-1 font-semibold ${
+                  i === activeIdx ? 'bg-[#fbf4e6] text-[#5f1340]' : 'bg-[#e3b65c]/20 text-[#f3d9a4]'
+                } ${openIdx === i ? 'ring-2 ring-white/70' : ''}`}
+              >
+                {counts[i]} {steps[i].label.toLowerCase()}
+              </button>
+            ))}
+          </div>
+          {openIdx != null && groups[openIdx]?.length > 0 && (
+            <StepItemsPopover step={steps[openIdx]} items={groups[openIdx]} align="left" />
+          )}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm sm:hidden">
+          <span className="font-semibold text-[#fbf4e6]">{steps[activeIdx]?.label}</span>
+          <span className="text-[#fbf4e6]/60"> · tahap {activeIdx + 1} dari {steps.length}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -647,13 +759,6 @@ export default function CustomerTrackingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [trackedOrder?.order_no]);
 
-  const resetTracking = () => {
-    setTrackedOrder(null);
-    setAccessCode('');
-    setNotaNumber('');
-    setSearchParams({}, { replace: true });
-  };
-
   // Rincian item: awalnya semua tertutup, pelanggan yang membuka
   const [openItems, setOpenItems] = useState(() => new Set());
   const items = trackedOrder?.items || [];
@@ -698,6 +803,17 @@ export default function CustomerTrackingPage() {
       }
     });
     return fallback;
+  }, [items, journeySteps]);
+
+  // Item yang sedang di tiap langkah perjalanan (item batal tidak dihitung)
+  const stepGroups = useMemo(() => {
+    const groups = journeySteps.map(() => []);
+    items.forEach((it) => {
+      if (normalizeStatus(it.item_work_status) === 'Dibatalkan') return;
+      const idx = getStepIndex(journeySteps, it.item_work_status);
+      if (idx >= 0) groups[idx].push(it);
+    });
+    return groups;
   }, [items, journeySteps]);
 
   const percent = Math.round(Number(trackedOrder?.work_status) || statusPercent(overallStatus));
@@ -815,53 +931,28 @@ export default function CustomerTrackingPage() {
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px]">
             <div className="flex min-w-0 flex-col gap-6">
               {/* Tiket status */}
-              <div className="overflow-hidden rounded-2xl shadow-[0_18px_40px_-26px_rgba(95,19,64,0.6)]">
-                <div className="relative bg-[#5f1340] px-5 pb-6 pt-5 text-[#fbf4e6] sm:px-7 sm:pb-7 sm:pt-6">
+              <div className="rounded-2xl shadow-[0_18px_40px_-26px_rgba(95,19,64,0.6)]">
+                <div className="relative rounded-t-2xl bg-[#5f1340] px-5 pb-6 pt-5 text-[#fbf4e6] sm:px-7 sm:pb-7 sm:pt-6">
                   <img
                     src={celebrate ? mascotHappy : mascotWink}
                     alt=""
                     className="pointer-events-none absolute right-2 top-12 z-20 w-24 select-none sm:right-6 sm:top-auto sm:-bottom-5 sm:w-36"
                   />
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="min-w-0 truncate text-sm text-[#fbf4e6]/70">
-                      Nota <span className="font-mono font-semibold text-[#fbf4e6]">{trackedOrder.order_no}</span>
-                    </p>
-                    <div className="relative z-30 flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => fetchOrder(notaNumber, accessCode)}
-                        disabled={isLoading}
-                        aria-label="Perbarui status"
-                        title="Perbarui status"
-                        className="grid h-8 w-8 place-items-center rounded-lg text-[#fbf4e6]/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-60"
-                      >
-                        <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={resetTracking}
-                        className="h-8 rounded-lg px-2.5 text-sm font-semibold text-[#e3b65c] transition-colors hover:bg-white/10"
-                      >
-                        Nota lain
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 pr-24 sm:pr-44">
+                  <div className="pr-24 sm:pr-44">
                     <p className="text-sm font-medium text-[#e3b65c]">
                       {isDelivery ? 'Diantar ke alamat' : 'Ambil di outlet'}
                     </p>
-                    <p className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight sm:text-[40px]">
-                      {customerLabel(overallStatus)}
+                    <p className="mt-1 break-all font-mono text-[26px] font-extrabold leading-tight tracking-tight sm:text-[36px]">
+                      {trackedOrder.order_no}
                     </p>
                   </div>
 
                   <div className="mt-7 sm:pr-44">
-                    <Stepper steps={journeySteps} overallStatus={overallStatus} />
+                    <Stepper steps={journeySteps} overallStatus={overallStatus} groups={stepGroups} />
                   </div>
                 </div>
 
-                <div className="relative bg-[#fbf4e6]">
+                <div className="relative rounded-b-2xl bg-[#fbf4e6]">
                   <Perforation />
                   <dl className="grid grid-cols-3 divide-x divide-[#eadcc6] px-1 py-4 sm:py-5">
                     <Fact label="Progres" value={`${percent}%`} />
