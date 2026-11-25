@@ -899,7 +899,7 @@ export default function CustomerTrackingPage() {
                         value={notaNumber}
                         onChange={(e) => setNotaNumber(e.target.value)}
                         placeholder="WLCG202609150001"
-                        className="h-12 min-w-0 flex-1 rounded-xl border-2 border-[#e3d8cd] px-3.5 font-mono text-sm uppercase outline-none transition-colors placeholder:normal-case placeholder:text-[#bcb0a8] focus:border-[#5f1340]"
+                        className="h-12 min-w-0 flex-1 rounded-xl border-2 border-[#e3d8cd] px-3.5 font-mono text-base uppercase sm:text-sm outline-none transition-colors placeholder:normal-case placeholder:text-[#bcb0a8] focus:border-[#5f1340]"
                       />
                       <button
                         type="button"
