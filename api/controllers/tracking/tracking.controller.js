@@ -51,7 +51,8 @@ const ITEM_ATTRIBUTES = [
 ];
 
 /**
- * Waktu selesai tiap tahap per item (tr_item_progress, hanya yang berstatus done).
+ * Waktu selesai tiap tahap per item (tr_item_progress berstatus done; 'skipped'/Dilewati ikut
+ * dianggap selesai biasa — pelanggan tidak melihat label Dilewati, keputusan user 2026-11-26).
  * Hasil: Map<itemId, { frontliner, washing, ironing, packing, delivery, handover }> — ISO waktu terakhir.
  * Hanya waktu yang dikirim ke pelanggan; nama petugas / hasil QC internal tidak ikut.
  */
@@ -60,7 +61,7 @@ const loadStageTimes = async (transactionId) => {
     const [rows] = await myWaschenPool.query(
       `SELECT transaction_detail_id, stage, MAX(COALESCE(completed_at, created_at)) AS done_at
        FROM tr_item_progress
-       WHERE transaction_id = ? AND status = 'done'
+       WHERE transaction_id = ? AND status IN ('done', 'skipped')
        GROUP BY transaction_detail_id, stage`,
       [transactionId]
     );
