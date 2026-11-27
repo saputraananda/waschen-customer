@@ -78,7 +78,7 @@ define(['./workbox-ad62a015'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "4ac749ab2ddbc73b421ad1b1a2af2289"
+    "revision": "60338f0f775195bcf0ece1c713aaa0ce"
   }, {
     "url": "assets/workbox-window.prod.es5-BBnX5xw4.js",
     "revision": null
@@ -86,7 +86,7 @@ define(['./workbox-ad62a015'], (function (workbox) { 'use strict';
     "url": "assets/index-LlJ0CtIA.css",
     "revision": null
   }, {
-    "url": "assets/index-CaZ8vTh1.js",
+    "url": "assets/index-CxsGqlTo.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

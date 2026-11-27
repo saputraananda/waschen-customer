@@ -162,6 +162,54 @@ const loadKgDetails = async (itemIds) => {
   return map;
 };
 
+/**
+ * Phase 20 — parfum per item (berbayar) & Kemasan Go-Green per baris item (tr_transaction_detail),
+ * plus bagian promo member otomatis (tr_transaction.member_discount_amount).
+ * Total dihitung dari SEMUA baris detail nota (sama dengan rumus grand_total POS).
+ * Skema lama (kolom belum ada) → kosong, nota tampil seperti sebelumnya.
+ */
+const loadOrderExtras = async (transactionId) => {
+  const byItem = new Map();
+  let parfumeTotal = 0;
+  let goGreenTotal = 0;
+  let memberDiscountAmount = 0;
+  let memberPromoId = null;
+  try {
+    const [rows] = await myWaschenPool.query(
+      `SELECT id, parfume_name, parfume_price, is_go_green, go_green_discount
+       FROM tr_transaction_detail
+       WHERE transaction_id = ?`,
+      [transactionId]
+    );
+    for (const r of rows) {
+      const parfumePrice = Math.max(0, Number(r.parfume_price) || 0);
+      const isGoGreen = Number(r.is_go_green) === 1;
+      const goGreenDiscount = isGoGreen ? Math.max(0, Number(r.go_green_discount) || 0) : 0;
+      parfumeTotal += parfumePrice;
+      goGreenTotal += goGreenDiscount;
+      byItem.set(Number(r.id), {
+        parfume_name: cleanText(r.parfume_name, 80),
+        parfume_price: parfumePrice,
+        is_go_green: isGoGreen ? 1 : 0,
+        go_green_discount: goGreenDiscount,
+      });
+    }
+  } catch (err) {
+    if (err?.code !== 'ER_BAD_FIELD_ERROR') throw err;
+  }
+  try {
+    const [[row]] = await myWaschenPool.query(
+      'SELECT member_promo_id, member_discount_amount FROM tr_transaction WHERE id = ?',
+      [transactionId]
+    );
+    memberPromoId = row?.member_promo_id ?? null;
+    memberDiscountAmount = Math.max(0, Number(row?.member_discount_amount) || 0);
+  } catch (err) {
+    if (err?.code !== 'ER_BAD_FIELD_ERROR') throw err;
+  }
+  return { byItem, parfumeTotal, goGreenTotal, memberDiscountAmount, memberPromoId };
+};
+
 const loadTrackingPayload = async (trx) => {
   const [items] = await myWaschenPool.query(
     `SELECT id, service_name, qty, unit, unit_price, subtotal, item_work_status, item_completed_at, fulfillment_type,
@@ -176,6 +224,7 @@ const loadTrackingPayload = async (trx) => {
   const itemPhotos = await loadItemPhotos(items);
   const kgItems = (items || []).filter((it) => isKgUnit(it.unit));
   const kgDetails = await loadKgDetails(kgItems.map((it) => Number(it.id)));
+  const extras = await loadOrderExtras(trx.id);
 
   const hasDeliveryItem = (items || []).some(
     (it) => it.fulfillment_type === 'Delivery_Kurir' && it.item_work_status !== 'Dibatalkan'
@@ -189,6 +238,11 @@ const loadTrackingPayload = async (trx) => {
     work_status: Number(trx.work_status) || 0,
     is_delivery: isDelivery ? 1 : 0,
     journey: isDelivery ? 'delivery' : 'pickup',
+    // Phase 20: total parfum per item (+) & Kemasan Go-Green (−); bagian promo member dari discount_amount
+    parfume_total: extras.parfumeTotal,
+    go_green_total: extras.goGreenTotal,
+    member_promo_id: extras.memberPromoId,
+    member_discount_amount: extras.memberDiscountAmount,
     items: (items || []).map((it) => ({
       id: it.id,
       service_name: it.service_name,
@@ -196,6 +250,11 @@ const loadTrackingPayload = async (trx) => {
       unit: it.unit,
       unit_price: Number(it.unit_price) || 0,
       subtotal: Number(it.subtotal) || 0,
+      // Phase 20: parfum per item (kosong = nota lama, parfum per nota) & Kemasan Go-Green
+      parfume_name: extras.byItem.get(Number(it.id))?.parfume_name || null,
+      parfume_price: extras.byItem.get(Number(it.id))?.parfume_price || 0,
+      is_go_green: extras.byItem.get(Number(it.id))?.is_go_green || 0,
+      go_green_discount: extras.byItem.get(Number(it.id))?.go_green_discount || 0,
       // Kiloan: rincian jenis pakaian (kosong = belum dihitung tim)
       is_kiloan: isKgUnit(it.unit),
       kg_details: isKgUnit(it.unit) ? kgDetails.get(Number(it.id)) || [] : [],

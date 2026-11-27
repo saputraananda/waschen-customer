@@ -91,25 +91,45 @@ function getOrderPricing(o) {
     || /express|kilat/i.test(String(o.speed_name || ''));
   let surcharge = Math.max(0, Number(o.speed_surcharge) || 0);
   let subtotal = Math.max(0, Number(o.subtotal) || 0);
+  // Phase 20: parfum per item (+) & Kemasan Go-Green (−) ikut grand_total
+  const parfumeTotal = Math.max(0, Number(o.parfume_total) || 0);
+  const goGreenTotal = Math.max(0, Number(o.go_green_total) || 0);
+  const extrasNet = parfumeTotal - goGreenTotal;
   if (!surcharge && isExpress && subtotal > 0) {
-    const derived = grand + discount - subtotal;
+    const derived = grand + discount - extrasNet - subtotal;
     if (derived > 1) surcharge = derived;
   }
-  if (!subtotal) subtotal = Math.max(0, grand + discount - surcharge);
-  const promoRaw = String(o.discount_notes || '').trim();
-  const promoName = discount > 0
-    ? (promoRaw && !/^(none|tanpa promo|-)$/i.test(promoRaw) ? promoRaw : 'Diskon')
-    : '';
+  if (!subtotal) subtotal = Math.max(0, grand + discount - extrasNet - surcharge);
+  // discount_amount = promo manual + promo member; discount_notes = "Manual + Member" (member paling akhir)
+  const memberDiscount = Math.min(discount, Math.max(0, Number(o.member_discount_amount) || 0));
+  const manualDiscount = discount - memberDiscount;
+  const names = String(o.discount_notes || '')
+    .split(' + ')
+    .map((n) => n.trim())
+    .filter((n) => n && !/^(none|tanpa promo|-)$/i.test(n));
+  const memberPromoName = memberDiscount > 0 ? names.pop() || '' : '';
+  const promoName = manualDiscount > 0 ? names.join(' + ') || 'Diskon' : '';
+  const original = subtotal + surcharge + extrasNet;
   return {
     subtotal,
     surcharge,
+    parfumeTotal,
+    goGreenTotal,
     discount,
+    manualDiscount,
+    memberDiscount,
     grand,
-    original: subtotal + surcharge,
-    savePct: subtotal + surcharge > 0 ? Math.round((discount / (subtotal + surcharge)) * 100) : 0,
+    original,
+    savePct: original > 0 ? Math.round((discount / original) * 100) : 0,
     promoName,
+    memberPromoName,
+    memberPromoLabel: memberDiscount > 0
+      ? (/^promo member\b/i.test(memberPromoName) ? memberPromoName : `Promo Member ${memberPromoName}`.trim())
+      : '',
+    // Total hemat pelanggan = semua promo + Kemasan Go-Green
+    saved: discount + goGreenTotal,
     isExpress: isExpress || surcharge > 0,
-    showBreakdown: discount > 0 || surcharge > 0,
+    showBreakdown: discount > 0 || surcharge > 0 || parfumeTotal > 0 || goGreenTotal > 0,
   };
 }
 
@@ -739,6 +759,8 @@ export default function CustomerTrackingPage() {
   // Rincian item: awalnya semua tertutup, pelanggan yang membuka
   const [openItems, setOpenItems] = useState(() => new Set());
   const items = trackedOrder?.items || [];
+  // Phase 20: parfum dipilih per item → baris "Parfum" per nota disembunyikan
+  const hasItemParfume = items.some((it) => it.parfume_name);
   useEffect(() => {
     setOpenItems(new Set());
   }, [trackedOrder?.order_no]);
@@ -1006,7 +1028,8 @@ export default function CustomerTrackingPage() {
                     ['Estimasi selesai', formatDate(trackedOrder.estimated_finished_at)],
                     ...(trackedOrder.picked_up_at ? [['Diambil', formatDate(trackedOrder.picked_up_at)]] : []),
                     ['Tipe', pricing?.isExpress ? 'Express' : trackedOrder.speed_name || 'Reguler'],
-                    ['Parfum', trackedOrder.parfume_name || '—'],
+                    // Nota dengan parfum per item → parfum tampil di tiap item, bukan per nota
+                    ...(hasItemParfume ? [] : [['Parfum', trackedOrder.parfume_name || '—']]),
                   ].map(([k, v]) => (
                     <div key={k} className="flex items-baseline justify-between gap-4">
                       <dt className="shrink-0 text-[#8a7d75]">{k}</dt>
@@ -1032,6 +1055,22 @@ export default function CustomerTrackingPage() {
                           {formatQty(it.qty, it.unit)} × {formatRp(it.unit_price)}
                           {cancelledItem ? ' · dibatalkan' : ''}
                         </p>
+                        {it.parfume_name && (
+                          <p className="text-xs text-[#8a7d75]">
+                            Parfum {it.parfume_name}
+                            {Number(it.parfume_price) > 0 && (
+                              <span className="tabular-nums"> · +{formatRp(it.parfume_price)}</span>
+                            )}
+                          </p>
+                        )}
+                        {Number(it.is_go_green) === 1 && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#eaf5ee] px-2 py-0.5 text-[11px] font-semibold text-[#2c6e45]">
+                            Kemasan Go-Green
+                            {Number(it.go_green_discount) > 0 && (
+                              <span className="tabular-nums">−{formatRp(it.go_green_discount)}</span>
+                            )}
+                          </span>
+                        )}
                       </li>
                     );
                   })}
@@ -1047,7 +1086,9 @@ export default function CustomerTrackingPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-[#94641a]">Promo dipakai</p>
-                      <p className="truncate text-sm font-bold text-[#5c3d0d]">{pricing.promoName}</p>
+                      <p className="truncate text-sm font-bold text-[#5c3d0d]">
+                        {[pricing.promoName, pricing.memberPromoLabel].filter(Boolean).join(' + ')}
+                      </p>
                     </div>
                     {pricing.savePct > 0 && (
                       <span className="shrink-0 -rotate-3 rounded-lg bg-[#5f1340] px-2 py-1 text-xs font-extrabold text-white">
@@ -1070,16 +1111,38 @@ export default function CustomerTrackingPage() {
                           <dd className="tabular-nums">+{formatRp(pricing.surcharge)}</dd>
                         </div>
                       )}
+                      {pricing.parfumeTotal > 0 && (
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-[#8a7d75]">Parfum</dt>
+                          <dd className="tabular-nums">+{formatRp(pricing.parfumeTotal)}</dd>
+                        </div>
+                      )}
+                      {pricing.goGreenTotal > 0 && (
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-[#8a7d75]">Kemasan Go-Green</dt>
+                          <dd className="font-semibold tabular-nums text-[#2c6e45]">−{formatRp(pricing.goGreenTotal)}</dd>
+                        </div>
+                      )}
                       {pricing.discount > 0 && (
                         <>
                           <div className="flex justify-between gap-4">
                             <dt className="text-[#8a7d75]">Harga normal</dt>
                             <dd className="tabular-nums text-[#8a7d75] line-through decoration-[#c0841f]/70">{formatRp(pricing.original)}</dd>
                           </div>
-                          <div className="flex justify-between gap-4">
-                            <dt className="text-[#8a7d75]">Potongan promo</dt>
-                            <dd className="font-semibold tabular-nums text-[#2c6e45]">−{formatRp(pricing.discount)}</dd>
-                          </div>
+                          {pricing.manualDiscount > 0 && (
+                            <div className="flex justify-between gap-4">
+                              <dt className="min-w-0 break-words text-[#8a7d75]">
+                                {pricing.memberDiscount > 0 ? `Promo ${pricing.promoName}` : 'Potongan promo'}
+                              </dt>
+                              <dd className="shrink-0 font-semibold tabular-nums text-[#2c6e45]">−{formatRp(pricing.manualDiscount)}</dd>
+                            </div>
+                          )}
+                          {pricing.memberDiscount > 0 && (
+                            <div className="flex justify-between gap-4">
+                              <dt className="min-w-0 break-words text-[#8a7d75]">{pricing.memberPromoLabel}</dt>
+                              <dd className="shrink-0 font-semibold tabular-nums text-[#2c6e45]">−{formatRp(pricing.memberDiscount)}</dd>
+                            </div>
+                          )}
                         </>
                       )}
                     </>
@@ -1089,9 +1152,9 @@ export default function CustomerTrackingPage() {
                     <dd className="text-xl font-extrabold tabular-nums text-[#5f1340]">{formatRp(trackedOrder.grand_total)}</dd>
                   </div>
                 </dl>
-                {pricing?.discount > 0 && (
+                {pricing?.saved > 0 && (
                   <p className="mt-3 rounded-lg bg-[#eaf5ee] py-2 text-center text-sm font-semibold text-[#2c6e45]">
-                    Anda hemat {formatRp(pricing.discount)}
+                    Anda hemat {formatRp(pricing.saved)}
                   </p>
                 )}
 
