@@ -185,7 +185,10 @@ function StepItemsPopover({ step, items, align = 'center' }) {
       <ul className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
         {items.map((it) => (
           <li key={it.id} className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 break-words font-medium leading-snug">{it.service_name}</span>
+            <span className="min-w-0 break-words font-medium leading-snug">
+              {it.service_name}
+              {Number(it.is_cleanox) === 1 && <span className="ml-1 text-[10px] font-bold text-cyan-700">· Cleanox</span>}
+            </span>
             <span className="shrink-0 text-xs tabular-nums text-[#8a7d75]">{formatQty(it.qty, it.unit)}</span>
           </li>
         ))}
@@ -466,7 +469,10 @@ function ItemCard({ item, steps, open, onToggle, onOpenPhoto }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="break-words text-base font-bold leading-snug text-[#2a1d23]">{item.service_name}</p>
+              <p className="break-words text-base font-bold leading-snug text-[#2a1d23]">
+                {item.service_name}
+                {Number(item.is_cleanox) === 1 && <span className="ml-1.5 inline-flex translate-y-[-1px] items-center rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 align-middle text-[10px] font-bold text-cyan-800" title="Item ini dikerjakan oleh Cleanox">Dikerjakan Cleanox</span>}
+              </p>
               <p className="mt-0.5 text-sm text-[#7d6f75]">
                 {formatQty(item.qty, item.unit)} · {item.is_delivery_item ? 'Diantar' : 'Ambil di outlet'}
               </p>
@@ -1048,7 +1054,10 @@ export default function CustomerTrackingPage() {
                     return (
                       <li key={it.id} className={cancelledItem ? 'opacity-50' : ''}>
                         <div className="flex items-baseline justify-between gap-3">
-                          <span className={`min-w-0 break-words font-medium ${cancelledItem ? 'line-through' : ''}`}>{it.service_name}</span>
+                          <span className={`min-w-0 break-words font-medium ${cancelledItem ? 'line-through' : ''}`}>
+                            {it.service_name}
+                            {Number(it.is_cleanox) === 1 && <span className="ml-1.5 inline-flex translate-y-[-1px] items-center rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 align-middle text-[10px] font-bold text-cyan-800" title="Item ini dikerjakan oleh Cleanox">Dikerjakan Cleanox</span>}
+                          </span>
                           <span className="shrink-0 tabular-nums">{formatRp(it.subtotal)}</span>
                         </div>
                         <p className="text-xs tabular-nums text-[#8a7d75]">

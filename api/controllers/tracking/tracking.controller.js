@@ -213,7 +213,7 @@ const loadOrderExtras = async (transactionId) => {
 const loadTrackingPayload = async (trx) => {
   const [items] = await myWaschenPool.query(
     `SELECT id, service_name, qty, unit, unit_price, subtotal, item_work_status, item_completed_at, fulfillment_type,
-            requires_ironing, created_at, condition_notes, brand, color, material, size, photo_url
+            requires_ironing, created_at, condition_notes, brand, color, material, size, photo_url, is_cleanox
      FROM tr_transaction_detail
      WHERE transaction_id = ? AND is_production = 1
      ORDER BY id ASC`,
@@ -261,6 +261,8 @@ const loadTrackingPayload = async (trx) => {
       item_work_status: it.item_work_status,
       item_completed_at: it.item_completed_at,
       created_at: it.created_at,
+      // Item yang dikerjakan oleh Cleanox (partner) — ditandai di halaman tracking
+      is_cleanox: Number(it.is_cleanox) === 1 ? 1 : 0,
       // Item tanpa setrika melewati tahap Penyetrikaan
       requires_ironing: Number(it.requires_ironing) === 0 ? 0 : 1,
       // Catatan yang diisi frontliner saat membuat nota + detail item (merek, warna, …)
